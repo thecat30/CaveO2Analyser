@@ -1,9 +1,99 @@
 #include <Display.h>
 
+namespace {
+
+const uint8_t TOUCH_I2C_ADDRESS = 0x15;
+const uint8_t TOUCH_FINGER_COUNT_REGISTER = 0x02;
+const unsigned long LONG_PRESS_DURATION_MS = 1200;
+
+void touchDriveLow(uint8_t pin)
+{
+    digitalWrite(pin, LOW);
+    pinMode(pin, OUTPUT);
+}
+
+void touchRelease(uint8_t pin)
+{
+    pinMode(pin, INPUT_PULLUP);
+}
+
+void touchStartCondition()
+{
+    touchRelease(PIN_TP_SDA);
+    touchRelease(PIN_TP_SCL);
+    delayMicroseconds(5);
+    touchDriveLow(PIN_TP_SDA);
+    delayMicroseconds(5);
+    touchDriveLow(PIN_TP_SCL);
+}
+
+void touchStopCondition()
+{
+    touchDriveLow(PIN_TP_SDA);
+    delayMicroseconds(5);
+    touchRelease(PIN_TP_SCL);
+    delayMicroseconds(5);
+    touchRelease(PIN_TP_SDA);
+    delayMicroseconds(5);
+}
+
+bool touchWriteByte(uint8_t value)
+{
+    for (uint8_t bit = 0; bit < 8; bit++) {
+        touchDriveLow(PIN_TP_SCL);
+        if (value & 0x80) {
+            touchRelease(PIN_TP_SDA);
+        }
+        else {
+            touchDriveLow(PIN_TP_SDA);
+        }
+        delayMicroseconds(5);
+        touchRelease(PIN_TP_SCL);
+        delayMicroseconds(5);
+        touchDriveLow(PIN_TP_SCL);
+        value <<= 1;
+    }
+
+    touchRelease(PIN_TP_SDA);
+    delayMicroseconds(5);
+    touchRelease(PIN_TP_SCL);
+    delayMicroseconds(5);
+    bool acknowledged = digitalRead(PIN_TP_SDA) == LOW;
+    touchDriveLow(PIN_TP_SCL);
+    return acknowledged;
+}
+
+uint8_t touchReadByte()
+{
+    uint8_t value = 0;
+    touchRelease(PIN_TP_SDA);
+
+    for (uint8_t bit = 0; bit < 8; bit++) {
+        touchDriveLow(PIN_TP_SCL);
+        delayMicroseconds(5);
+        touchRelease(PIN_TP_SCL);
+        delayMicroseconds(5);
+        value = static_cast<uint8_t>((value << 1) | digitalRead(PIN_TP_SDA));
+    }
+
+    touchDriveLow(PIN_TP_SCL);
+    touchRelease(PIN_TP_SDA);
+    touchRelease(PIN_TP_SCL);
+    delayMicroseconds(5);
+    touchDriveLow(PIN_TP_SCL);
+    return value;
+}
+
+}
+
 Display::Display():
     _bus(NULL)
   , _panel(NULL)
   , _gfx(NULL)
+  , _touchAvailable(false)
+  , _touchPressed(false)
+  , _longPressFired(false)
+  , _touchStartedAt(0)
 {
 }
 
@@ -23,6 +113,21 @@ void Display::begin()
 
     _gfx->draw16bitRGBBitmap(0, 0, bootLogo, 240, 240);
     _gfx->flush();
+
+    pinMode(PIN_TP_RST, OUTPUT);
+    digitalWrite(PIN_TP_RST, LOW);
+    delay(5);
+    digitalWrite(PIN_TP_RST, HIGH);
+    pinMode(PIN_TP_INT, INPUT_PULLUP);
+    touchRelease(PIN_TP_SDA);
+    touchRelease(PIN_TP_SCL);
+    delay(50);
+
+    uint8_t touchCount;
+    _touchAvailable = readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount);
+    if (!_touchAvailable) {
+        Serial.println("CST816 touch controller not responding");
+    }
 }
 
 void
@@ -82,7 +187,172 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent)
     _gfx->setTextSize(2);
     _gfx->printCenterText("%", percentCenterX, digitY + digitHeight - 8);
 
+    drawPageIndicators(false);
+
     _gfx->flush();
+}
+
+void
+Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
+                       uint8_t batteryPercent)
+{
+    _gfx->fillScreen(BACKGROUND);
+    drawBatteryIcon(batteryPercent);
+
+    _gfx->setTextColor(RGB565(180, 180, 180));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText("INFORMATIONS", 120, 58);
+
+    _gfx->setTextColor(RGB565(255, 255, 255));
+    _gfx->setTextSize(3);
+    String voltageLabel = String(cellVoltage, 2);
+    voltageLabel += " mV";
+    _gfx->printCenterText(voltageLabel, 120, 104);
+
+    String oxygenLabel = "O2: ";
+    oxygenLabel += calibrated ? String(o2Value, 1) : String("--.-");
+    oxygenLabel += "%";
+    _gfx->setTextColor(RGB565(210, 210, 210));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText(oxygenLabel, 120, 147);
+
+    _gfx->setTextColor(RGB565(150, 150, 150));
+    _gfx->setTextSize(1);
+    _gfx->printCenterText("Appui long: calibrer", 120, 190);
+    drawPageIndicators(true);
+    _gfx->flush();
+}
+
+void
+Display::showCalibrationPage(float cellVoltage, const char* status,
+                             uint8_t stabilityPercent, uint8_t batteryPercent)
+{
+    _gfx->fillScreen(BACKGROUND);
+    drawBatteryIcon(batteryPercent);
+
+    _gfx->setTextColor(RGB565(150, 150, 150));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText("CALIBRATION", 120, 56);
+
+    _gfx->setTextColor(RGB565(255, 255, 255));
+    _gfx->setTextSize(3);
+    String voltageLabel = String(cellVoltage, 2);
+    voltageLabel += " mV";
+    _gfx->printCenterText(voltageLabel, 120, 98);
+
+    _gfx->setTextColor(RGB565(205, 205, 205));
+    _gfx->setTextSize(1);
+    _gfx->printCenterText(status, 120, 138);
+
+    const int16_t progressX = 30;
+    const int16_t progressY = 162;
+    const int16_t progressWidth = 180;
+    const int16_t progressHeight = 12;
+    if (stabilityPercent > 100) {
+        stabilityPercent = 100;
+    }
+    _gfx->drawRect(progressX, progressY, progressWidth, progressHeight,
+                   RGB565(100, 100, 100));
+    int16_t fillWidth = (progressWidth - 4) * stabilityPercent / 100;
+    if (fillWidth > 0) {
+        _gfx->fillRect(progressX + 2, progressY + 2, fillWidth,
+                       progressHeight - 4, RGB565(95, 165, 115));
+    }
+
+    _gfx->setTextColor(RGB565(150, 150, 150));
+    _gfx->printCenterText("Appui court pour annuler", 120, 198);
+    _gfx->flush();
+}
+
+bool
+Display::pollLongPress()
+{
+    if (!_touchAvailable) {
+        return false;
+    }
+
+    uint8_t touchCount;
+    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
+        Serial.println("CST816 touch read failed");
+        _touchAvailable = false;
+        return false;
+    }
+
+    bool touched = (touchCount & 0x0F) != 0;
+    unsigned long now = millis();
+
+    if (!touched) {
+        _touchPressed = false;
+        _longPressFired = false;
+        return false;
+    }
+
+    if (!_touchPressed) {
+        _touchPressed = true;
+        _touchStartedAt = now;
+        _longPressFired = false;
+    }
+
+    if (!_longPressFired && now - _touchStartedAt >= LONG_PRESS_DURATION_MS) {
+        _longPressFired = true;
+        return true;
+    }
+
+    return false;
+}
+
+bool
+Display::pollShortPress()
+{
+    if (!_touchAvailable) {
+        return false;
+    }
+
+    uint8_t touchCount;
+    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
+        Serial.println("CST816 touch read failed");
+        _touchAvailable = false;
+        return false;
+    }
+
+    bool touched = (touchCount & 0x0F) != 0;
+    unsigned long now = millis();
+
+    if (touched) {
+        if (!_touchPressed) {
+            _touchPressed = true;
+            _touchStartedAt = now;
+            _longPressFired = false;
+        }
+        return false;
+    }
+
+    bool shortPress = _touchPressed
+                   && !_longPressFired
+                   && now - _touchStartedAt < LONG_PRESS_DURATION_MS;
+    _touchPressed = false;
+    _longPressFired = false;
+    return shortPress;
+}
+
+bool
+Display::readTouchRegister(uint8_t reg, uint8_t& value)
+{
+    touchStartCondition();
+    if (!touchWriteByte(TOUCH_I2C_ADDRESS << 1) || !touchWriteByte(reg)) {
+        touchStopCondition();
+        return false;
+    }
+
+    touchStartCondition();
+    if (!touchWriteByte((TOUCH_I2C_ADDRESS << 1) | 1)) {
+        touchStopCondition();
+        return false;
+    }
+
+    value = touchReadByte();
+    touchStopCondition();
+    return true;
 }
 
 void
@@ -213,4 +483,27 @@ Display::drawBatteryIcon(uint8_t batteryPercent)
     _gfx->printCenterText(chargeLabel,
                           x + bodyWidth + terminalWidth + 18,
                           y + bodyHeight / 2);
+}
+
+void
+Display::drawPageIndicators(bool infoPageActive)
+{
+    const int16_t radius = 4;
+    const int16_t centerGap = 16;
+    const int16_t firstCenterX = 120 - centerGap / 2;
+    const int16_t centerY = 218;
+
+    for (uint8_t page = 0; page < 2; page++) {
+        int16_t centerX = firstCenterX + page * centerGap;
+        bool active = (page == 1) == infoPageActive;
+        uint16_t iconColor = active ? RGB565(190, 190, 190)
+                                    : RGB565(100, 100, 100);
+
+        if (active) {
+            _gfx->fillCircle(centerX, centerY, radius, iconColor);
+        }
+        else {
+            _gfx->drawCircle(centerX, centerY, radius, iconColor);
+        }
+    }
 }

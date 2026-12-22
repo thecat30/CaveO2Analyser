@@ -50,7 +50,7 @@ ADS::getBatteryPercent()
     return static_cast<uint8_t>(percent + 0.5F);
 }
 
-void
+bool
 ADS::calibrateCell()
 {
     Serial.println("Calibration");
@@ -65,19 +65,25 @@ ADS::calibrateCell()
 
     if (currentMV <= 0.0F) {
         Serial.println("Calibration failed: invalid cell voltage");
-        return;
+        return false;
     }
 
     Serial.print("Cell voltage: ");
     Serial.println(currentMV);
 
-    _cellCoefficient = 20.9 / currentMV;
+    float cellCoefficient = 20.9F / currentMV;
 
     Serial.print("Cell coefficient: ");
-    Serial.println(_cellCoefficient);
+    Serial.println(cellCoefficient);
 
+    if (_preferences.putFloat("CellCoefficient", cellCoefficient) != sizeof(cellCoefficient)) {
+        Serial.println("Calibration failed: could not save cell coefficient");
+        return false;
+    }
+
+    _cellCoefficient = cellCoefficient;
     _calibrated = true;
-    _preferences.putFloat("CellCoefficient", _cellCoefficient);
+    return true;
 }
 
 float

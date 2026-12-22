@@ -23,6 +23,10 @@ class Display {
         Arduino_DataBus*            _bus;
         Arduino_GFX*                _panel;
         Arduino_GFX*                _gfx;
+        bool                        _touchAvailable;
+        bool                        _touchPressed;
+        bool                        _longPressFired;
+        unsigned long               _touchStartedAt;
 
         void                        drawSevenSegmentDigit(char digit, int16_t x, int16_t y,
                                                            int16_t width, int16_t height);
@@ -32,6 +36,8 @@ class Display {
         void                        drawSevenSegmentDecimal(int16_t x, int16_t y,
                                                              int16_t height);
         void                        drawBatteryIcon(uint8_t batteryPercent);
+        void                        drawPageIndicators(bool infoPageActive);
+        bool                        readTouchRegister(uint8_t reg, uint8_t& value);
 
     public:
                                     Display();
@@ -40,4 +46,11 @@ class Display {
     public:
         void                        printO2Page(float o2Value, bool calibrated,
                                                  uint8_t batteryPercent);
+        void                        printInfoPage(float cellVoltage, float o2Value,
+                                                  bool calibrated, uint8_t batteryPercent);
+        void                        showCalibrationPage(float cellVoltage, const char* status,
+                                                         uint8_t stabilityPercent,
+                                                         uint8_t batteryPercent);
+        bool                        pollLongPress();
+        bool                        pollShortPress();
 };

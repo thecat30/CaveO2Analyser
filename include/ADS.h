@@ -23,7 +23,7 @@ class ADS {
         uint8_t             getBatteryPercent();
 
     public:
-        void                calibrateCell();
+        bool                calibrateCell();
         float               getO2Value();
         bool                isCellCalibrated();
 
