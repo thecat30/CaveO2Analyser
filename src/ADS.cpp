@@ -32,6 +32,24 @@ ADS::getCellVoltage()
     return _ads.readADC_Differential_0_1() * 0.0078125F;
 }
 
+uint8_t
+ADS::getBatteryPercent()
+{
+    _ads.setGain(GAIN_ONE);
+
+    float batteryVoltage = _ads.computeVolts(_ads.readADC_SingleEnded(2)) * 2.0F;
+    float percent = (batteryVoltage - 3.3F) * (100.0F / (4.2F - 3.3F));
+
+    if (percent < 0.0F) {
+        percent = 0.0F;
+    }
+    else if (percent > 100.0F) {
+        percent = 100.0F;
+    }
+
+    return static_cast<uint8_t>(percent + 0.5F);
+}
+
 void
 ADS::calibrateCell()
 {
