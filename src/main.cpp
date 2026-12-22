@@ -34,7 +34,8 @@ void loop() {
   Serial.println(getAds().getCellVoltage());
   Serial.println(o2Value);
 
-  getDisplay().printO2Page(o2Value, getAds().isCellCalibrated());
+  getDisplay().printO2Page(o2Value, getAds().isCellCalibrated(),
+                           getAds().getBatteryPercent());
 
   delay(500);
 }

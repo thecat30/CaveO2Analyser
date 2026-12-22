@@ -26,65 +26,61 @@ void Display::begin()
 }
 
 void
-Display::printO2Page(float o2Value, bool calibrated)
+Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent)
 {
     _gfx->fillScreen(BACKGROUND);
+    drawBatteryIcon(batteryPercent);
 
-    if (!calibrated) {
-        const int16_t digitWidth = 34;
-        const int16_t digitHeight = 76;
-        const int16_t y = 82;
-
-        drawSevenSegmentDigit('-', 54, y, digitWidth, digitHeight);
-        drawSevenSegmentDigit('-', 96, y, digitWidth, digitHeight);
-        drawSevenSegmentDecimal(138, y, digitHeight);
-        drawSevenSegmentDigit('-', 144, y, digitWidth, digitHeight);
-
-        _gfx->setTextColor(RGB565_GREEN);
-        _gfx->setTextSize(3);
-        _gfx->printCenterText("%", 206, 138);
-    }
-    else {
+    String value;
+    if (calibrated) {
         if (o2Value < 0.0F) {
             o2Value = 0.0F;
         }
         if (o2Value > 100.0F) {
             o2Value = 100.0F;
         }
-
-        String value = String(o2Value, 1);
-        int16_t digitWidth = 34;
-        int16_t digitHeight = 76;
-        int16_t digitGap = 6;
-        int16_t y = 82;
-        int16_t digitCount = value.length();
-        int16_t decimalIndex = value.indexOf('.');
-        if (decimalIndex >= 0) {
-            digitCount--;
-        }
-
-        int16_t numberWidth = digitCount * digitWidth
-                            + (digitCount - 1) * digitGap
-                            + (decimalIndex >= 0 ? 12 : 0);
-        int16_t x = (240 - numberWidth - 42) / 2;
-        int16_t percentCenterX = x + numberWidth + 21;
-
-        for (int16_t i = 0; i < value.length(); i++) {
-            char character = value.charAt(i);
-            if (character == '.') {
-                drawSevenSegmentDecimal(x + 2, y, digitHeight);
-                x += 12;
-            }
-            else {
-                drawSevenSegmentDigit(character, x, y, digitWidth, digitHeight);
-                x += digitWidth + digitGap;
-            }
-        }
-
-        _gfx->setTextColor(RGB565_GREEN);
-        _gfx->setTextSize(3);
-        _gfx->printCenterText("%", percentCenterX, 138);
+        value = String(o2Value, 1);
     }
+    else {
+        value = "--.-";
+    }
+
+    const int16_t digitWidth = 40;
+    const int16_t digitHeight = 100;
+    const int16_t digitGap = 4;
+    const int16_t numberToPercentGap = 8;
+    const int16_t percentWidth = 12;
+    const int16_t digitY = (240 - digitHeight) / 2;
+
+    int16_t digitCount = value.length();
+    int16_t decimalIndex = value.indexOf('.');
+    if (decimalIndex >= 0) {
+        digitCount--;
+    }
+
+    int16_t numberWidth = digitCount * digitWidth
+                        + (digitCount - 1) * digitGap
+                        + (decimalIndex >= 0 ? 12 : 0);
+    int16_t totalWidth = numberWidth + numberToPercentGap + percentWidth;
+    int16_t x = (240 - totalWidth) / 2;
+    int16_t percentCenterX = x + numberWidth + numberToPercentGap
+                           + percentWidth / 2;
+
+    for (int16_t i = 0; i < value.length(); i++) {
+        char character = value.charAt(i);
+        if (character == '.') {
+            drawSevenSegmentDecimal(x + 2, digitY, digitHeight);
+            x += 12;
+        }
+        else {
+            drawSevenSegmentDigit(character, x, digitY, digitWidth, digitHeight);
+            x += digitWidth + digitGap;
+        }
+    }
+
+    _gfx->setTextColor(RGB565(150, 150, 150));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText("%", percentCenterX, digitY + digitHeight - 8);
 
     _gfx->flush();
 }
@@ -110,13 +106,13 @@ Display::drawSevenSegmentDigit(char digit, int16_t x, int16_t y,
         default:  segments = 0; break;
     }
 
-    uint16_t inactiveColor = 0x18C3;
-    uint16_t activeColor = RGB565(240, 255, 240);
+    uint16_t activeColor = RGB565(255, 255, 255);
 
     for (uint8_t segment = 0; segment < 7; segment++) {
-        uint16_t color = (segments & (1 << segment)) ? activeColor : inactiveColor;
-        drawSevenSegment(static_cast<char>('A' + segment),
-                         x, y, width, height, color);
+        if (segments & (1 << segment)) {
+            drawSevenSegment(static_cast<char>('A' + segment),
+                             x, y, width, height, activeColor);
+        }
     }
 }
 
@@ -169,5 +165,50 @@ Display::drawSevenSegment(char segment, int16_t x, int16_t y,
 void
 Display::drawSevenSegmentDecimal(int16_t x, int16_t y, int16_t height)
 {
-    _gfx->fillRoundRect(x, y + height - 10, 8, 8, 4, RGB565(240, 255, 240));
+    _gfx->fillRoundRect(x, y + height - 10, 8, 8, 4, RGB565(255, 255, 255));
+}
+
+void
+Display::drawBatteryIcon(uint8_t batteryPercent)
+{
+    const int16_t bodyWidth = 40;
+    const int16_t bodyHeight = 22;
+    const int16_t terminalWidth = 4;
+    const int16_t terminalHeight = 10;
+    const int16_t x = (240 - bodyWidth - terminalWidth) / 2;
+    const int16_t y = 18;
+    const int16_t padding = 2;
+    uint16_t indicatorColor;
+
+    if (batteryPercent < 20) {
+        indicatorColor = RGB565(205, 85, 75);
+    }
+    else if (batteryPercent < 60) {
+        indicatorColor = RGB565(205, 160, 65);
+    }
+    else {
+        indicatorColor = RGB565(95, 165, 115);
+    }
+
+    if (batteryPercent > 100) {
+        batteryPercent = 100;
+    }
+
+    const int16_t innerWidth = bodyWidth - padding * 2;
+    const int16_t innerHeight = bodyHeight - padding * 2;
+    int16_t fillWidth = innerWidth * batteryPercent / 100;
+
+    if (fillWidth > 0) {
+        _gfx->fillRect(x + padding, y + padding, fillWidth, innerHeight, indicatorColor);
+    }
+
+    _gfx->drawRect(x, y, bodyWidth, bodyHeight, indicatorColor);
+    _gfx->fillRect(x + bodyWidth, y + (bodyHeight - terminalHeight) / 2,
+                   terminalWidth, terminalHeight, indicatorColor);
+
+    String chargeLabel = String(static_cast<unsigned int>(batteryPercent));
+    chargeLabel += "%";
+    _gfx->setTextColor(indicatorColor);
+    _gfx->setTextSize(1);
+    _gfx->printCenterText(chargeLabel, 120, y + bodyHeight + 8);
 }

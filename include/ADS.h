@@ -20,6 +20,7 @@ class ADS {
 
     public:
         float               getCellVoltage();
+        uint8_t             getBatteryPercent();
 
     public:
         void                calibrateCell();

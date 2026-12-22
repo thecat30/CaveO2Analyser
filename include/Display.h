@@ -31,11 +31,13 @@ class Display {
                                                        uint16_t color);
         void                        drawSevenSegmentDecimal(int16_t x, int16_t y,
                                                              int16_t height);
+        void                        drawBatteryIcon(uint8_t batteryPercent);
 
     public:
                                     Display();
         void                        begin();
 
     public:
-        void                        printO2Page(float o2Value, bool calibrated);
+        void                        printO2Page(float o2Value, bool calibrated,
+                                                 uint8_t batteryPercent);
 };
