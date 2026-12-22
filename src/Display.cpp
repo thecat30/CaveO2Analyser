@@ -210,5 +210,7 @@ Display::drawBatteryIcon(uint8_t batteryPercent)
     chargeLabel += "%";
     _gfx->setTextColor(indicatorColor);
     _gfx->setTextSize(1);
-    _gfx->printCenterText(chargeLabel, 120, y + bodyHeight + 8);
+    _gfx->printCenterText(chargeLabel,
+                          x + bodyWidth + terminalWidth + 18,
+                          y + bodyHeight / 2);
 }
