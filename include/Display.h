@@ -40,6 +40,8 @@ class Display {
         void                        drawBatteryIcon(uint8_t batteryPercent);
         void                        drawAirQualityGauge(float o2Value, bool calibrated);
         void                        drawPageIndicators(bool infoPageActive);
+        void                        playStartupAnimation();
+        void                        drawScaledBootLogo(uint16_t size);
         bool                        readTouchRegister(uint8_t reg, uint8_t& value);
         bool                        readTouchCoordinates(uint16_t& x, uint16_t& y);
 

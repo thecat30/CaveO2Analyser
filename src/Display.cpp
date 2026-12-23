@@ -118,8 +118,7 @@ void Display::begin()
         Serial.println("GFX begin failed");
     }
 
-    _gfx->draw16bitRGBBitmap(0, 0, bootLogo, 240, 240);
-    _gfx->flush();
+    playStartupAnimation();
 
     pinMode(PIN_TP_RST, OUTPUT);
     digitalWrite(PIN_TP_RST, LOW);
@@ -630,4 +629,60 @@ Display::drawPageIndicators(bool infoPageActive)
             _gfx->drawCircle(centerX, centerY, radius, iconColor);
         }
     }
+}
+
+void
+Display::playStartupAnimation()
+{
+    const uint8_t frameCount = 40;
+    const unsigned long frameDuration = 50;
+    const unsigned long animationStartedAt = millis();
+    const uint16_t backgroundColor = RGB565(5, 6, 8);
+    const int16_t centerX = BOOT_LOGO_W / 2;
+    const int16_t centerY = BOOT_LOGO_H / 2;
+
+    for (uint8_t frame = 0; frame < frameCount; frame++) {
+        uint16_t logoSize = 24
+                          + (BOOT_LOGO_W - 24) * (frame + 1) / frameCount;
+        _gfx->fillScreen(backgroundColor);
+        _gfx->drawCircle(centerX, centerY, 116, RGB565(48, 37, 31));
+        _gfx->drawCircle(centerX, centerY, 88, RGB565(38, 31, 28));
+        _gfx->drawCircle(centerX, centerY, 60, RGB565(30, 26, 25));
+        _gfx->drawCircle(centerX, centerY, 32, RGB565(23, 22, 23));
+        drawScaledBootLogo(logoSize);
+        _gfx->flush();
+
+        unsigned long elapsedAtFrameEnd = (frame + 1) * frameDuration;
+        while (millis() - animationStartedAt < elapsedAtFrameEnd) {
+            delay(1);
+        }
+    }
+
+    delay(2000);
+}
+
+void
+Display::drawScaledBootLogo(uint16_t size)
+{
+    const int16_t offsetX = (BOOT_LOGO_W - size) / 2;
+    const int16_t offsetY = (BOOT_LOGO_H - size) / 2;
+
+    _gfx->startWrite();
+    for (uint16_t y = 0; y < size; y++) {
+        const int16_t dy = static_cast<int16_t>(2 * y + 1) - size;
+        uint16_t sourceY = static_cast<uint32_t>(y) * BOOT_LOGO_H / size;
+        for (uint16_t x = 0; x < size; x++) {
+            const int16_t dx = static_cast<int16_t>(2 * x + 1) - size;
+            if (static_cast<int32_t>(dx) * dx
+                + static_cast<int32_t>(dy) * dy
+                > static_cast<int32_t>(size) * size) {
+                continue;
+            }
+
+            uint16_t sourceX = static_cast<uint32_t>(x) * BOOT_LOGO_W / size;
+            uint16_t color = bootLogo[sourceY * BOOT_LOGO_W + sourceX];
+            _gfx->writePixel(offsetX + x, offsetY + y, color);
+        }
+    }
+    _gfx->endWrite();
 }
