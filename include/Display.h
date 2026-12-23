@@ -29,6 +29,7 @@ class Display {
 
         enum InfoPageAction {
             INFO_PAGE_NO_ACTION,
+            INFO_PAGE_BRIGHTNESS_SETTINGS_HANDLED,
             INFO_PAGE_RESET_MIN_MAX,
             INFO_PAGE_CALIBRATE
         };
@@ -54,6 +55,9 @@ class Display {
         bool                        _longPressFired;
         bool                        _tapMoved;
         bool                        _showResetConfirmation;
+        bool                        _showBrightnessSettings;
+        bool                        _brightnessSliderDragging;
+        uint8_t                     _backlightPercent;
         unsigned long               _touchStartedAt;
         unsigned long               _resetConfirmationStartedAt;
         uint16_t                    _touchStartX;
@@ -69,9 +73,12 @@ class Display {
                                                              int16_t height,
                                                              uint16_t color);
         void                        drawBatteryIcon(uint8_t batteryPercent);
+        void                        drawBrightnessSlider();
+        void                        drawBrightnessSettingsPage();
         void                        drawButton(int16_t x, int16_t y,
                                                 int16_t width, int16_t height,
                                                 const char* label, uint16_t color);
+        void                        setBacklightPercent(uint8_t percent);
         void                        drawAirQualityGauge(float o2Value, bool calibrated);
         void                        drawPageIndicators(uint8_t activePage);
         void                        playStartupAnimation();
@@ -79,6 +86,7 @@ class Display {
         bool                        readTouchRegister(uint8_t reg, uint8_t& value);
         bool                        readTouchCoordinates(uint16_t& x, uint16_t& y);
         bool                        pollTap(uint16_t& x, uint16_t& y);
+        bool                        pollBrightnessSlider();
         InfoPageAction              pollInfoPageAction();
         CalibrationConfirmationAction pollCalibrationConfirmationAction();
         bool                        pollCalibrationCancelButton();

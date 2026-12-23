@@ -1,4 +1,5 @@
 #include <Display.h>
+#include <Preferences.h>
 
 namespace {
 
@@ -10,11 +11,28 @@ const uint8_t TOUCH_Y_HIGH_REGISTER = 0x05;
 const uint8_t TOUCH_Y_LOW_REGISTER = 0x06;
 const unsigned long LONG_PRESS_DURATION_MS = 1200;
 const uint16_t SWIPE_DISTANCE = 40;
+const uint32_t BACKLIGHT_PWM_FREQUENCY = 5000;
+const uint8_t BACKLIGHT_PWM_RESOLUTION = 8;
+const uint8_t MIN_BACKLIGHT_PERCENT = 10;
+const uint8_t MAX_BACKLIGHT_PERCENT = 100;
+const uint8_t BACKLIGHT_STEP_PERCENT = 10;
+const uint8_t BACKLIGHT_STEP_COUNT
+    = (MAX_BACKLIGHT_PERCENT - MIN_BACKLIGHT_PERCENT) / BACKLIGHT_STEP_PERCENT;
+const int16_t BACKLIGHT_TRACK_X = 50;
+const int16_t BACKLIGHT_TRACK_Y = 128;
+const int16_t BACKLIGHT_TRACK_WIDTH = 140;
+const int16_t BACKLIGHT_TRACK_HEIGHT = 6;
 const int16_t INFO_BUTTON_Y = 166;
 const int16_t INFO_BUTTON_WIDTH = 88;
 const int16_t INFO_BUTTON_HEIGHT = 34;
 const int16_t RESET_BUTTON_X = 26;
 const int16_t CALIBRATE_BUTTON_X = 126;
+const int16_t BRIGHTNESS_BUTTON_X = 76;
+const int16_t BRIGHTNESS_BUTTON_Y = 132;
+const int16_t BRIGHTNESS_BUTTON_WIDTH = 88;
+const int16_t BRIGHTNESS_BUTTON_HEIGHT = 28;
+const int16_t BRIGHTNESS_BACK_BUTTON_X = 76;
+const int16_t BRIGHTNESS_BACK_BUTTON_Y = 166;
 const int16_t CALIBRATION_CANCEL_BUTTON_X = 76;
 const int16_t CALIBRATION_CANCEL_BUTTON_Y = 186;
 const int16_t CALIBRATION_CANCEL_BUTTON_WIDTH = 88;
@@ -110,6 +128,9 @@ Display::Display():
   , _longPressFired(false)
   , _tapMoved(false)
   , _showResetConfirmation(false)
+  , _showBrightnessSettings(false)
+  , _brightnessSliderDragging(false)
+  , _backlightPercent(100)
   , _touchStartedAt(0)
   , _resetConfirmationStartedAt(0)
   , _touchStartX(0)
@@ -124,8 +145,33 @@ void Display::begin()
     _panel = new Arduino_GC9A01(_bus, TFT_RST, 2 /* rotation */, true /* IPS */);
     _gfx = new Arduino_Canvas(240, 240, _panel);
 
+    uint8_t savedBacklightPercent = MAX_BACKLIGHT_PERCENT;
+    Preferences preferences;
+    if (!preferences.begin("O2Cal", true)) {
+        Serial.println("Backlight settings could not be loaded");
+    }
+    else {
+        savedBacklightPercent = preferences.getUChar(
+            "Backlight", MAX_BACKLIGHT_PERCENT);
+        preferences.end();
+    }
+
+    if (savedBacklightPercent < MIN_BACKLIGHT_PERCENT) {
+        savedBacklightPercent = MIN_BACKLIGHT_PERCENT;
+    }
+    else if (savedBacklightPercent > MAX_BACKLIGHT_PERCENT) {
+        savedBacklightPercent = MAX_BACKLIGHT_PERCENT;
+    }
+    savedBacklightPercent = MIN_BACKLIGHT_PERCENT
+        + ((savedBacklightPercent - MIN_BACKLIGHT_PERCENT
+            + BACKLIGHT_STEP_PERCENT / 2) / BACKLIGHT_STEP_PERCENT)
+        * BACKLIGHT_STEP_PERCENT;
+    _backlightPercent = savedBacklightPercent;
+
     pinMode(TFT_BL, OUTPUT);
-    digitalWrite(TFT_BL, HIGH);
+    analogWriteFrequency(TFT_BL, BACKLIGHT_PWM_FREQUENCY);
+    analogWriteResolution(TFT_BL, BACKLIGHT_PWM_RESOLUTION);
+    setBacklightPercent(_backlightPercent);
 
     if (not(_gfx->begin(40000000))) {
         Serial.println("GFX begin failed");
@@ -256,13 +302,19 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
+
+    if (_showBrightnessSettings) {
+        drawBrightnessSettingsPage();
+        return;
+    }
+
     drawAirQualityGauge(o2Value, calibrated);
 
     _gfx->setTextColor(RGB565(255, 255, 255));
     _gfx->setTextSize(3);
     String voltageLabel = String(cellVoltage, 2);
     voltageLabel += " mV";
-    _gfx->printCenterText(voltageLabel, 120, 76);
+    _gfx->printCenterText(voltageLabel, 120, 62);
 
     String oxygenLabel = "O2: ";
     oxygenLabel += calibrated ? String(o2Value, 1) : String("--.-");
@@ -271,14 +323,17 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
                        ? RGB565(230, 170, 55)
                        : RGB565(210, 210, 210));
     _gfx->setTextSize(2);
-    _gfx->printCenterText(oxygenLabel, 120, 119);
+    _gfx->printCenterText(oxygenLabel, 120, 99);
 
     if (calibrated && !cellVoltageInExpectedAirRange) {
         _gfx->setTextColor(RGB565(220, 55, 55));
         _gfx->setTextSize(1);
-        _gfx->printCenterText("DEFAUT CELLULE O2", 120, 157);
+        _gfx->printCenterText("DEFAUT CELLULE O2", 120, 124);
     }
 
+    drawButton(BRIGHTNESS_BUTTON_X, BRIGHTNESS_BUTTON_Y,
+               BRIGHTNESS_BUTTON_WIDTH, BRIGHTNESS_BUTTON_HEIGHT,
+               "LUMINOSITE", RGB565(125, 160, 205));
     drawButton(RESET_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
                INFO_BUTTON_HEIGHT, "RESET MIN/MAX", RGB565(150, 165, 185));
     drawButton(CALIBRATE_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
@@ -300,6 +355,21 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
         }
     }
 
+    _gfx->flush();
+}
+
+void
+Display::drawBrightnessSettingsPage()
+{
+    _gfx->setTextColor(RGB565(205, 205, 205));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText("LUMINOSITE", 120, 74);
+
+    drawBrightnessSlider();
+    drawButton(BRIGHTNESS_BACK_BUTTON_X, BRIGHTNESS_BACK_BUTTON_Y,
+               INFO_BUTTON_WIDTH, INFO_BUTTON_HEIGHT, "RETOUR",
+               RGB565(150, 165, 185));
+    drawPageIndicators(PAGE_INFO);
     _gfx->flush();
 }
 
@@ -357,13 +427,173 @@ Display::drawButton(int16_t x, int16_t y, int16_t width, int16_t height,
     _gfx->printCenterText(label, x + width / 2, y + height / 2);
 }
 
+void
+Display::drawBrightnessSlider()
+{
+    String label = "LUMINOSITE ";
+    label += String(static_cast<unsigned int>(_backlightPercent));
+    label += "%";
+    _gfx->setTextColor(RGB565(190, 190, 190));
+    _gfx->setTextSize(1);
+    _gfx->printCenterText(label, 120, 104);
+
+    uint16_t thumbX = BACKLIGHT_TRACK_X
+        + (static_cast<uint16_t>(_backlightPercent - MIN_BACKLIGHT_PERCENT)
+           / BACKLIGHT_STEP_PERCENT) * BACKLIGHT_TRACK_WIDTH
+        / BACKLIGHT_STEP_COUNT;
+    int16_t fillWidth = thumbX - BACKLIGHT_TRACK_X;
+    _gfx->drawRoundRect(BACKLIGHT_TRACK_X, BACKLIGHT_TRACK_Y,
+                        BACKLIGHT_TRACK_WIDTH, BACKLIGHT_TRACK_HEIGHT,
+                        BACKLIGHT_TRACK_HEIGHT / 2, RGB565(90, 90, 90));
+    if (fillWidth > 0) {
+        _gfx->fillRoundRect(BACKLIGHT_TRACK_X, BACKLIGHT_TRACK_Y,
+                            fillWidth, BACKLIGHT_TRACK_HEIGHT,
+                            BACKLIGHT_TRACK_HEIGHT / 2,
+                            RGB565(95, 180, 115));
+    }
+    _gfx->fillCircle(thumbX,
+                     BACKLIGHT_TRACK_Y + BACKLIGHT_TRACK_HEIGHT / 2,
+                     6, RGB565(230, 230, 230));
+}
+
+void
+Display::setBacklightPercent(uint8_t percent)
+{
+    if (percent < MIN_BACKLIGHT_PERCENT) {
+        percent = MIN_BACKLIGHT_PERCENT;
+    }
+    else if (percent > MAX_BACKLIGHT_PERCENT) {
+        percent = MAX_BACKLIGHT_PERCENT;
+    }
+
+    percent = MIN_BACKLIGHT_PERCENT
+        + ((percent - MIN_BACKLIGHT_PERCENT + BACKLIGHT_STEP_PERCENT / 2)
+           / BACKLIGHT_STEP_PERCENT) * BACKLIGHT_STEP_PERCENT;
+    bool changed = percent != _backlightPercent;
+    _backlightPercent = percent;
+    uint16_t duty = (static_cast<uint16_t>(percent) * 255 + 50) / 100;
+    analogWrite(TFT_BL, duty);
+
+    if (!changed) {
+        return;
+    }
+
+    Preferences preferences;
+    if (!preferences.begin("O2Cal", false)) {
+        Serial.println("Backlight settings could not be saved");
+        return;
+    }
+    size_t written = preferences.putUChar("Backlight", percent);
+    preferences.end();
+    if (written != sizeof(percent)) {
+        Serial.println("Backlight settings could not be saved");
+    }
+}
+
+bool
+Display::pollBrightnessSlider()
+{
+    if (!_touchAvailable) {
+        return false;
+    }
+
+    uint8_t touchCount;
+    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
+        Serial.println("CST816 touch read failed");
+        _touchAvailable = false;
+        return false;
+    }
+
+    bool touched = (touchCount & 0x0F) != 0;
+    if (!touched) {
+        if (!_brightnessSliderDragging) {
+            return false;
+        }
+        _brightnessSliderDragging = false;
+        _touchPressed = false;
+        _longPressFired = false;
+        _tapMoved = false;
+        return true;
+    }
+
+    uint16_t x;
+    uint16_t y;
+    if (!readTouchCoordinates(x, y)) {
+        Serial.println("CST816 touch coordinate read failed");
+        _touchAvailable = false;
+        return false;
+    }
+
+    if (!_brightnessSliderDragging) {
+        if (x < BACKLIGHT_TRACK_X - 8
+            || x >= BACKLIGHT_TRACK_X + BACKLIGHT_TRACK_WIDTH + 8
+            || y < BACKLIGHT_TRACK_Y - 6
+            || y >= BACKLIGHT_TRACK_Y + BACKLIGHT_TRACK_HEIGHT + 6) {
+            return false;
+        }
+        _brightnessSliderDragging = true;
+        _touchPressed = true;
+        _longPressFired = true;
+        _tapMoved = true;
+        _touchStartedAt = millis();
+        _touchStartX = x;
+        _touchStartY = y;
+    }
+
+    int16_t position = static_cast<int16_t>(x) - BACKLIGHT_TRACK_X;
+    if (position < 0) {
+        position = 0;
+    }
+    else if (position > BACKLIGHT_TRACK_WIDTH) {
+        position = BACKLIGHT_TRACK_WIDTH;
+    }
+
+    uint8_t step = (position * BACKLIGHT_STEP_COUNT + BACKLIGHT_TRACK_WIDTH / 2)
+                 / BACKLIGHT_TRACK_WIDTH;
+    uint8_t percent = MIN_BACKLIGHT_PERCENT + step * BACKLIGHT_STEP_PERCENT;
+    setBacklightPercent(percent);
+    return true;
+}
+
 Display::InfoPageAction
 Display::pollInfoPageAction()
 {
+    if (_showBrightnessSettings) {
+        if (pollBrightnessSlider()) {
+            return INFO_PAGE_BRIGHTNESS_SETTINGS_HANDLED;
+        }
+
+        uint16_t x;
+        uint16_t y;
+        if (pollTap(x, y)
+            && x >= BRIGHTNESS_BACK_BUTTON_X
+            && x < BRIGHTNESS_BACK_BUTTON_X + INFO_BUTTON_WIDTH
+            && y >= BRIGHTNESS_BACK_BUTTON_Y
+            && y < BRIGHTNESS_BACK_BUTTON_Y + INFO_BUTTON_HEIGHT) {
+            _showBrightnessSettings = false;
+        }
+        return INFO_PAGE_BRIGHTNESS_SETTINGS_HANDLED;
+    }
+
     uint16_t x;
     uint16_t y;
-    if (!pollTap(x, y) || y < INFO_BUTTON_Y
-        || y >= INFO_BUTTON_Y + INFO_BUTTON_HEIGHT) {
+    bool tapped = pollTap(x, y);
+    if (_touchPressed && !_longPressFired && !_tapMoved
+        && _touchStartX >= BRIGHTNESS_BUTTON_X
+        && _touchStartX < BRIGHTNESS_BUTTON_X + BRIGHTNESS_BUTTON_WIDTH
+        && _touchStartY >= BRIGHTNESS_BUTTON_Y
+        && _touchStartY < BRIGHTNESS_BUTTON_Y + BRIGHTNESS_BUTTON_HEIGHT) {
+        _showBrightnessSettings = true;
+        _longPressFired = true;
+        _tapMoved = true;
+        return INFO_PAGE_BRIGHTNESS_SETTINGS_HANDLED;
+    }
+
+    if (!tapped) {
+        return INFO_PAGE_NO_ACTION;
+    }
+
+    if (y < INFO_BUTTON_Y || y >= INFO_BUTTON_Y + INFO_BUTTON_HEIGHT) {
         return INFO_PAGE_NO_ACTION;
     }
 
@@ -426,6 +656,13 @@ Display::pollTouch(TouchContext context)
                 if (action == INFO_PAGE_CALIBRATE) {
                     return TOUCH_ACTION_START_CALIBRATION;
                 }
+                if (action == INFO_PAGE_BRIGHTNESS_SETTINGS_HANDLED) {
+                    return TOUCH_ACTION_NONE;
+                }
+            }
+
+            if (_showBrightnessSettings) {
+                return TOUCH_ACTION_NONE;
             }
 
             {
