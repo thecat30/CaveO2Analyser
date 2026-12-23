@@ -7,6 +7,7 @@ namespace {
 
 enum CalibrationMode {
     CALIBRATION_IDLE,
+    CALIBRATION_CONFIRMATION,
     CALIBRATION_WAITING,
     CALIBRATION_RESULT
 };
@@ -98,21 +99,40 @@ void setup() {
 
 void loop() {
   if (calibrationMode == CALIBRATION_IDLE) {
-    if (showInfoPage && getDisplay().pollShortPress()) {
-      getAds().resetO2Extremes();
+    if (showInfoPage) {
+      Display::InfoPageAction action = getDisplay().pollInfoPageAction();
+      if (action == Display::INFO_PAGE_RESET_MIN_MAX) {
+        getAds().resetO2Extremes();
+      }
+      else if (action == Display::INFO_PAGE_CALIBRATE) {
+        calibrationMode = CALIBRATION_CONFIRMATION;
+      }
     }
 
     if (getDisplay().pollSwipe()) {
       showInfoPage = !showInfoPage;
     }
+  }
 
-    if (showInfoPage && getDisplay().pollLongPress()) {
+  if (calibrationMode == CALIBRATION_CONFIRMATION) {
+    Display::CalibrationConfirmationAction action
+        = getDisplay().pollCalibrationConfirmationAction();
+    if (action == Display::CALIBRATION_CONFIRMATION_CANCEL) {
+      calibrationMode = CALIBRATION_IDLE;
+    }
+    else if (action == Display::CALIBRATION_CONFIRMATION_OK) {
       startCalibration();
     }
+
+    updateBatteryIfDue();
+    if (calibrationMode == CALIBRATION_CONFIRMATION && displayUpdateDue()) {
+      getDisplay().showCalibrationInstructionsPage(batteryPercent);
+    }
+    return;
   }
 
   if (calibrationMode == CALIBRATION_WAITING) {
-    if (getDisplay().pollShortPress()) {
+    if (getDisplay().pollCalibrationCancelButton()) {
       getAds().cancelCalibration();
       calibrationStatus = ADS::CALIBRATION_CANCELLED;
     }
@@ -131,7 +151,8 @@ void loop() {
                                        calibrationStatusText(calibrationStatus),
                                        getAds().getCalibrationProgress(),
                                        batteryPercent,
-                                       getAds().isCalibrationVoltageOutOfExpectedAirRange());
+                                       getAds().isCalibrationVoltageOutOfExpectedAirRange(),
+                                       !calibrationIsFinished(calibrationStatus));
     }
     return;
   }
@@ -144,7 +165,8 @@ void loop() {
                                        getAds().getCalibrationProgress(),
                                        batteryPercent,
                                        calibrationStatus != ADS::CALIBRATION_CANCELLED
-                                       && getAds().isCalibrationVoltageOutOfExpectedAirRange());
+                                       && getAds().isCalibrationVoltageOutOfExpectedAirRange(),
+                                       false);
     }
     if (millis() >= calibrationResultUntil) {
       calibrationMode = CALIBRATION_IDLE;

@@ -26,7 +26,10 @@ class Display {
         bool                        _touchAvailable;
         bool                        _touchPressed;
         bool                        _longPressFired;
+        bool                        _tapMoved;
+        bool                        _showResetConfirmation;
         unsigned long               _touchStartedAt;
+        unsigned long               _resetConfirmationStartedAt;
         uint16_t                    _touchStartX;
         uint16_t                    _touchStartY;
 
@@ -40,14 +43,30 @@ class Display {
                                                              int16_t height,
                                                              uint16_t color);
         void                        drawBatteryIcon(uint8_t batteryPercent);
+        void                        drawButton(int16_t x, int16_t y,
+                                                int16_t width, int16_t height,
+                                                const char* label, uint16_t color);
         void                        drawAirQualityGauge(float o2Value, bool calibrated);
         void                        drawPageIndicators(bool infoPageActive);
         void                        playStartupAnimation();
         void                        drawScaledBootLogo(uint16_t size);
         bool                        readTouchRegister(uint8_t reg, uint8_t& value);
         bool                        readTouchCoordinates(uint16_t& x, uint16_t& y);
+        bool                        pollTap(uint16_t& x, uint16_t& y);
 
     public:
+        enum InfoPageAction {
+            INFO_PAGE_NO_ACTION,
+            INFO_PAGE_RESET_MIN_MAX,
+            INFO_PAGE_CALIBRATE
+        };
+
+        enum CalibrationConfirmationAction {
+            CALIBRATION_CONFIRMATION_NO_ACTION,
+            CALIBRATION_CONFIRMATION_CANCEL,
+            CALIBRATION_CONFIRMATION_OK
+        };
+
                                     Display();
         void                        begin();
 
@@ -62,8 +81,11 @@ class Display {
         void                        showCalibrationPage(float cellVoltage, const char* status,
                                                          uint8_t stabilityPercent,
                                                          uint8_t batteryPercent,
-                                                         bool voltageOutOfRange);
+                                                         bool voltageOutOfRange,
+                                                         bool cancellable);
+        void                        showCalibrationInstructionsPage(uint8_t batteryPercent);
+        InfoPageAction              pollInfoPageAction();
+        CalibrationConfirmationAction pollCalibrationConfirmationAction();
+        bool                        pollCalibrationCancelButton();
         bool                        pollSwipe();
-        bool                        pollLongPress();
-        bool                        pollShortPress();
 };

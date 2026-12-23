@@ -10,6 +10,15 @@ const uint8_t TOUCH_Y_HIGH_REGISTER = 0x05;
 const uint8_t TOUCH_Y_LOW_REGISTER = 0x06;
 const unsigned long LONG_PRESS_DURATION_MS = 1200;
 const uint16_t SWIPE_DISTANCE = 40;
+const int16_t INFO_BUTTON_Y = 166;
+const int16_t INFO_BUTTON_WIDTH = 88;
+const int16_t INFO_BUTTON_HEIGHT = 34;
+const int16_t RESET_BUTTON_X = 26;
+const int16_t CALIBRATE_BUTTON_X = 126;
+const int16_t CALIBRATION_CANCEL_BUTTON_X = 76;
+const int16_t CALIBRATION_CANCEL_BUTTON_Y = 186;
+const int16_t CALIBRATION_CANCEL_BUTTON_WIDTH = 88;
+const int16_t CALIBRATION_CANCEL_BUTTON_HEIGHT = 30;
 
 void touchDriveLow(uint8_t pin)
 {
@@ -98,7 +107,10 @@ Display::Display():
   , _touchAvailable(false)
   , _touchPressed(false)
   , _longPressFired(false)
+  , _tapMoved(false)
+  , _showResetConfirmation(false)
   , _touchStartedAt(0)
+  , _resetConfirmationStartedAt(0)
   , _touchStartX(0)
   , _touchStartY(0)
 {
@@ -243,17 +255,180 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
         _gfx->printCenterText("DEFAUT CELLULE O2", 120, 157);
     }
 
-    _gfx->setTextColor(RGB565(150, 150, 150));
-    _gfx->printCenterText("Appui court: reset MIN/MAX", 120, 183);
-    _gfx->printCenterText("Appui long: calibrer", 120, 199);
+    drawButton(RESET_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
+               INFO_BUTTON_HEIGHT, "RESET MIN/MAX", RGB565(150, 165, 185));
+    drawButton(CALIBRATE_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
+               INFO_BUTTON_HEIGHT, "CALIBRER", RGB565(95, 180, 115));
     drawPageIndicators(true);
+
+    if (_showResetConfirmation) {
+        if (millis() - _resetConfirmationStartedAt < 2000) {
+            _gfx->fillRoundRect(28, 92, 184, 56, 8, RGB565(12, 18, 22));
+            _gfx->drawRoundRect(28, 92, 184, 56, 8, RGB565(95, 180, 115));
+            _gfx->setTextColor(RGB565(235, 235, 235));
+            _gfx->setTextSize(2);
+            _gfx->printCenterText("MIN/MAX", 120, 110);
+            _gfx->setTextSize(1);
+            _gfx->printCenterText("RESET EFFECTUE", 120, 132);
+        }
+        else {
+            _showResetConfirmation = false;
+        }
+    }
+
     _gfx->flush();
+}
+
+void
+Display::showCalibrationInstructionsPage(uint8_t batteryPercent)
+{
+    _gfx->fillScreen(BACKGROUND);
+    drawBatteryIcon(batteryPercent);
+
+    _gfx->setTextColor(RGB565(205, 205, 205));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText("CALIBRATION", 120, 62);
+
+    _gfx->setTextColor(RGB565(235, 235, 235));
+    _gfx->setTextSize(1);
+    _gfx->printCenterText("Calibrer avant d'etre sous terre", 120, 120);
+
+    drawButton(RESET_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
+               INFO_BUTTON_HEIGHT, "ANNULER", RGB565(205, 105, 95));
+    drawButton(CALIBRATE_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
+               INFO_BUTTON_HEIGHT, "OK", RGB565(95, 180, 115));
+    _gfx->flush();
+}
+
+void
+Display::drawButton(int16_t x, int16_t y, int16_t width, int16_t height,
+                    const char* label, uint16_t color)
+{
+    _gfx->fillRoundRect(x, y, width, height, 7, RGB565(18, 25, 30));
+    _gfx->drawRoundRect(x, y, width, height, 7, color);
+    _gfx->setTextColor(color);
+    _gfx->setTextSize(1);
+    _gfx->printCenterText(label, x + width / 2, y + height / 2);
+}
+
+Display::InfoPageAction
+Display::pollInfoPageAction()
+{
+    uint16_t x;
+    uint16_t y;
+    if (!pollTap(x, y) || y < INFO_BUTTON_Y
+        || y >= INFO_BUTTON_Y + INFO_BUTTON_HEIGHT) {
+        return INFO_PAGE_NO_ACTION;
+    }
+
+    if (x >= RESET_BUTTON_X && x < RESET_BUTTON_X + INFO_BUTTON_WIDTH) {
+        _resetConfirmationStartedAt = millis();
+        _showResetConfirmation = true;
+        return INFO_PAGE_RESET_MIN_MAX;
+    }
+    if (x >= CALIBRATE_BUTTON_X
+        && x < CALIBRATE_BUTTON_X + INFO_BUTTON_WIDTH) {
+        return INFO_PAGE_CALIBRATE;
+    }
+
+    return INFO_PAGE_NO_ACTION;
+}
+
+Display::CalibrationConfirmationAction
+Display::pollCalibrationConfirmationAction()
+{
+    uint16_t x;
+    uint16_t y;
+    if (!pollTap(x, y) || y < INFO_BUTTON_Y
+        || y >= INFO_BUTTON_Y + INFO_BUTTON_HEIGHT) {
+        return CALIBRATION_CONFIRMATION_NO_ACTION;
+    }
+
+    if (x >= RESET_BUTTON_X && x < RESET_BUTTON_X + INFO_BUTTON_WIDTH) {
+        return CALIBRATION_CONFIRMATION_CANCEL;
+    }
+    if (x >= CALIBRATE_BUTTON_X
+        && x < CALIBRATE_BUTTON_X + INFO_BUTTON_WIDTH) {
+        return CALIBRATION_CONFIRMATION_OK;
+    }
+
+    return CALIBRATION_CONFIRMATION_NO_ACTION;
+}
+
+bool
+Display::pollCalibrationCancelButton()
+{
+    uint16_t x;
+    uint16_t y;
+    return pollTap(x, y)
+        && x >= CALIBRATION_CANCEL_BUTTON_X
+        && x < CALIBRATION_CANCEL_BUTTON_X + CALIBRATION_CANCEL_BUTTON_WIDTH
+        && y >= CALIBRATION_CANCEL_BUTTON_Y
+        && y < CALIBRATION_CANCEL_BUTTON_Y + CALIBRATION_CANCEL_BUTTON_HEIGHT;
+}
+
+bool
+Display::pollTap(uint16_t& x, uint16_t& y)
+{
+    if (!_touchAvailable) {
+        return false;
+    }
+
+    uint8_t touchCount;
+    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
+        Serial.println("CST816 touch read failed");
+        _touchAvailable = false;
+        return false;
+    }
+
+    if ((touchCount & 0x0F) != 0) {
+        uint16_t touchX;
+        uint16_t touchY;
+        if (!readTouchCoordinates(touchX, touchY)) {
+            Serial.println("CST816 touch coordinate read failed");
+            _touchAvailable = false;
+            return false;
+        }
+
+        if (!_touchPressed) {
+            _touchPressed = true;
+            _touchStartedAt = millis();
+            _longPressFired = false;
+            _tapMoved = false;
+            _touchStartX = touchX;
+            _touchStartY = touchY;
+        }
+        else {
+            int16_t deltaX = static_cast<int16_t>(touchX) - _touchStartX;
+            int16_t deltaY = static_cast<int16_t>(touchY) - _touchStartY;
+            int16_t absoluteDeltaX = deltaX < 0 ? -deltaX : deltaX;
+            int16_t absoluteDeltaY = deltaY < 0 ? -deltaY : deltaY;
+            if (absoluteDeltaX >= SWIPE_DISTANCE
+                || absoluteDeltaY >= SWIPE_DISTANCE) {
+                _tapMoved = true;
+            }
+        }
+        return false;
+    }
+
+    bool tap = _touchPressed
+            && !_longPressFired
+            && !_tapMoved
+            && millis() - _touchStartedAt < LONG_PRESS_DURATION_MS;
+    if (tap) {
+        x = _touchStartX;
+        y = _touchStartY;
+    }
+    _touchPressed = false;
+    _longPressFired = false;
+    _tapMoved = false;
+    return tap;
 }
 
 void
 Display::showCalibrationPage(float cellVoltage, const char* status,
                              uint8_t stabilityPercent, uint8_t batteryPercent,
-                             bool voltageOutOfRange)
+                             bool voltageOutOfRange, bool cancellable)
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
@@ -291,8 +466,12 @@ Display::showCalibrationPage(float cellVoltage, const char* status,
                        progressHeight - 4, RGB565(95, 165, 115));
     }
 
-    _gfx->setTextColor(RGB565(150, 150, 150));
-    _gfx->printCenterText("Appui court pour annuler", 120, 198);
+    if (cancellable) {
+        drawButton(CALIBRATION_CANCEL_BUTTON_X, CALIBRATION_CANCEL_BUTTON_Y,
+                   CALIBRATION_CANCEL_BUTTON_WIDTH,
+                   CALIBRATION_CANCEL_BUTTON_HEIGHT, "ANNULER",
+                   RGB565(205, 105, 95));
+    }
     _gfx->flush();
 }
 
@@ -323,6 +502,7 @@ Display::pollSwipe()
             _touchPressed = true;
             _touchStartedAt = millis();
             _longPressFired = false;
+            _tapMoved = false;
             _touchStartX = x;
             _touchStartY = y;
             return false;
@@ -345,78 +525,8 @@ Display::pollSwipe()
 
     _touchPressed = false;
     _longPressFired = false;
+    _tapMoved = false;
     return false;
-}
-
-bool
-Display::pollLongPress()
-{
-    if (!_touchAvailable) {
-        return false;
-    }
-
-    uint8_t touchCount;
-    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
-        Serial.println("CST816 touch read failed");
-        _touchAvailable = false;
-        return false;
-    }
-
-    bool touched = (touchCount & 0x0F) != 0;
-    unsigned long now = millis();
-
-    if (!touched) {
-        _touchPressed = false;
-        _longPressFired = false;
-        return false;
-    }
-
-    if (!_touchPressed) {
-        _touchPressed = true;
-        _touchStartedAt = now;
-        _longPressFired = false;
-    }
-
-    if (!_longPressFired && now - _touchStartedAt >= LONG_PRESS_DURATION_MS) {
-        _longPressFired = true;
-        return true;
-    }
-
-    return false;
-}
-
-bool
-Display::pollShortPress()
-{
-    if (!_touchAvailable) {
-        return false;
-    }
-
-    uint8_t touchCount;
-    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
-        Serial.println("CST816 touch read failed");
-        _touchAvailable = false;
-        return false;
-    }
-
-    bool touched = (touchCount & 0x0F) != 0;
-    unsigned long now = millis();
-
-    if (touched) {
-        if (!_touchPressed) {
-            _touchPressed = true;
-            _touchStartedAt = now;
-            _longPressFired = false;
-        }
-        return false;
-    }
-
-    bool shortPress = _touchPressed
-                   && !_longPressFired
-                   && now - _touchStartedAt < LONG_PRESS_DURATION_MS;
-    _touchPressed = false;
-    _longPressFired = false;
-    return shortPress;
 }
 
 bool
@@ -454,8 +564,16 @@ Display::readTouchCoordinates(uint16_t& x, uint16_t& y)
         return false;
     }
 
-    x = (static_cast<uint16_t>(xHigh & 0x0F) << 8) | xLow;
-    y = (static_cast<uint16_t>(yHigh & 0x0F) << 8) | yLow;
+    uint16_t touchX = (static_cast<uint16_t>(xHigh & 0x0F) << 8) | xLow;
+    uint16_t touchY = (static_cast<uint16_t>(yHigh & 0x0F) << 8) | yLow;
+    if (touchX >= BOOT_LOGO_W || touchY >= BOOT_LOGO_H) {
+        Serial.println("CST816 touch coordinate out of range");
+        return false;
+    }
+
+    // The panel uses rotation 2, so convert touch points to display coordinates.
+    x = BOOT_LOGO_W - 1 - touchX;
+    y = BOOT_LOGO_H - 1 - touchY;
     return true;
 }
 
