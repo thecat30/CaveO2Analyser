@@ -138,7 +138,8 @@ void Display::begin()
 
 void
 Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent,
-                     bool hasO2Extremes, float minimumO2, float maximumO2)
+                     bool hasO2Extremes, float minimumO2, float maximumO2,
+                     bool o2ValueUncertain)
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
@@ -164,6 +165,9 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent,
     const int16_t numberToPercentGap = 8;
     const int16_t percentWidth = 12;
     const int16_t digitY = (240 - digitHeight) / 2;
+    const uint16_t valueColor = o2ValueUncertain
+                              ? RGB565(230, 170, 55)
+                              : RGB565(255, 255, 255);
 
     int16_t digitCount = value.length();
     int16_t decimalIndex = value.indexOf('.');
@@ -182,16 +186,17 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent,
     for (int16_t i = 0; i < value.length(); i++) {
         char character = value.charAt(i);
         if (character == '.') {
-            drawSevenSegmentDecimal(x + 2, digitY, digitHeight);
+            drawSevenSegmentDecimal(x + 2, digitY, digitHeight, valueColor);
             x += 12;
         }
         else {
-            drawSevenSegmentDigit(character, x, digitY, digitWidth, digitHeight);
+            drawSevenSegmentDigit(character, x, digitY, digitWidth, digitHeight,
+                                  valueColor);
             x += digitWidth + digitGap;
         }
     }
 
-    _gfx->setTextColor(RGB565(150, 150, 150));
+    _gfx->setTextColor(o2ValueUncertain ? valueColor : RGB565(150, 150, 150));
     _gfx->setTextSize(2);
     _gfx->printCenterText("%", percentCenterX, digitY + digitHeight - 8);
 
@@ -211,40 +216,44 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent,
 
 void
 Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
-                       uint8_t batteryPercent)
+                       uint8_t batteryPercent, bool cellVoltageInExpectedAirRange)
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
     drawAirQualityGauge(o2Value, calibrated);
 
-    _gfx->setTextColor(RGB565(180, 180, 180));
-    _gfx->setTextSize(2);
-    _gfx->printCenterText("INFORMATIONS", 120, 58);
-
     _gfx->setTextColor(RGB565(255, 255, 255));
     _gfx->setTextSize(3);
     String voltageLabel = String(cellVoltage, 2);
     voltageLabel += " mV";
-    _gfx->printCenterText(voltageLabel, 120, 104);
+    _gfx->printCenterText(voltageLabel, 120, 76);
 
     String oxygenLabel = "O2: ";
     oxygenLabel += calibrated ? String(o2Value, 1) : String("--.-");
     oxygenLabel += "%";
-    _gfx->setTextColor(RGB565(210, 210, 210));
+    _gfx->setTextColor(calibrated && !cellVoltageInExpectedAirRange
+                       ? RGB565(230, 170, 55)
+                       : RGB565(210, 210, 210));
     _gfx->setTextSize(2);
-    _gfx->printCenterText(oxygenLabel, 120, 147);
+    _gfx->printCenterText(oxygenLabel, 120, 119);
+
+    if (calibrated && !cellVoltageInExpectedAirRange) {
+        _gfx->setTextColor(RGB565(220, 55, 55));
+        _gfx->setTextSize(1);
+        _gfx->printCenterText("DEFAUT CELLULE O2", 120, 157);
+    }
 
     _gfx->setTextColor(RGB565(150, 150, 150));
-    _gfx->setTextSize(1);
-    _gfx->printCenterText("Appui court: reset MIN/MAX", 120, 181);
-    _gfx->printCenterText("Appui long: calibrer", 120, 198);
+    _gfx->printCenterText("Appui court: reset MIN/MAX", 120, 183);
+    _gfx->printCenterText("Appui long: calibrer", 120, 199);
     drawPageIndicators(true);
     _gfx->flush();
 }
 
 void
 Display::showCalibrationPage(float cellVoltage, const char* status,
-                             uint8_t stabilityPercent, uint8_t batteryPercent)
+                             uint8_t stabilityPercent, uint8_t batteryPercent,
+                             bool voltageOutOfRange)
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
@@ -262,6 +271,10 @@ Display::showCalibrationPage(float cellVoltage, const char* status,
     _gfx->setTextColor(RGB565(205, 205, 205));
     _gfx->setTextSize(1);
     _gfx->printCenterText(status, 120, 138);
+    if (voltageOutOfRange) {
+        _gfx->setTextColor(RGB565(220, 55, 55));
+        _gfx->printCenterText("ATTENTION: TENSION HORS PLAGE", 120, 153);
+    }
 
     const int16_t progressX = 30;
     const int16_t progressY = 162;
@@ -448,7 +461,7 @@ Display::readTouchCoordinates(uint16_t& x, uint16_t& y)
 
 void
 Display::drawSevenSegmentDigit(char digit, int16_t x, int16_t y,
-                               int16_t width, int16_t height)
+                               int16_t width, int16_t height, uint16_t color)
 {
     uint8_t segments = 0;
 
@@ -467,12 +480,10 @@ Display::drawSevenSegmentDigit(char digit, int16_t x, int16_t y,
         default:  segments = 0; break;
     }
 
-    uint16_t activeColor = RGB565(255, 255, 255);
-
     for (uint8_t segment = 0; segment < 7; segment++) {
         if (segments & (1 << segment)) {
             drawSevenSegment(static_cast<char>('A' + segment),
-                             x, y, width, height, activeColor);
+                             x, y, width, height, color);
         }
     }
 }
@@ -527,9 +538,10 @@ Display::drawSevenSegment(char segment, int16_t x, int16_t y,
 }
 
 void
-Display::drawSevenSegmentDecimal(int16_t x, int16_t y, int16_t height)
+Display::drawSevenSegmentDecimal(int16_t x, int16_t y, int16_t height,
+                                 uint16_t color)
 {
-    _gfx->fillRoundRect(x, y + height - 10, 8, 8, 4, RGB565(255, 255, 255));
+    _gfx->fillRoundRect(x, y + height - 10, 8, 8, 4, color);
 }
 
 void

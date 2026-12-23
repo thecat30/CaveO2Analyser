@@ -1,5 +1,13 @@
 #include <ADS.h>
 
+namespace {
+
+const float AIR_O2_REFERENCE_PERCENT = 20.9F;
+const float R22D_MIN_AIR_VOLTAGE_MV = 8.5F;
+const float R22D_MAX_AIR_VOLTAGE_MV = 14.0F;
+
+}
+
 ADS::ADS() :
       _ads()
     , _calibrated(false)
@@ -146,7 +154,7 @@ ADS::updateCalibration()
                     _calibrationStatus = CALIBRATION_FAILED;
                 }
                 else {
-                    float cellCoefficient = 20.9F / average;
+                    float cellCoefficient = AIR_O2_REFERENCE_PERCENT / average;
                     Serial.print("Cell coefficient: ");
                     Serial.println(cellCoefficient);
 
@@ -271,4 +279,24 @@ bool
 ADS::isCellCalibrated()
 {
     return _calibrated;
+}
+
+bool
+ADS::isCellVoltageInExpectedAirRange() const
+{
+    if (!_calibrated || _cellCoefficient <= 0.0F) {
+        return false;
+    }
+
+    float calibrationVoltage = AIR_O2_REFERENCE_PERCENT / _cellCoefficient;
+    return calibrationVoltage >= R22D_MIN_AIR_VOLTAGE_MV
+        && calibrationVoltage <= R22D_MAX_AIR_VOLTAGE_MV;
+}
+
+bool
+ADS::isCalibrationVoltageOutOfExpectedAirRange() const
+{
+    return _calibrationSampleCount > 0
+        && (_calibrationCellVoltage < R22D_MIN_AIR_VOLTAGE_MV
+            || _calibrationCellVoltage > R22D_MAX_AIR_VOLTAGE_MV);
 }

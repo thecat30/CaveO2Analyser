@@ -66,5 +66,7 @@ class ADS {
         float               getMaximumO2Value() const;
         void                resetO2Extremes();
         bool                isCellCalibrated();
+        bool                isCellVoltageInExpectedAirRange() const;
+        bool                isCalibrationVoltageOutOfExpectedAirRange() const;
 
 };

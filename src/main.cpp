@@ -130,7 +130,8 @@ void loop() {
       getDisplay().showCalibrationPage(getAds().getCalibrationCellVoltage(),
                                        calibrationStatusText(calibrationStatus),
                                        getAds().getCalibrationProgress(),
-                                       batteryPercent);
+                                       batteryPercent,
+                                       getAds().isCalibrationVoltageOutOfExpectedAirRange());
     }
     return;
   }
@@ -141,7 +142,9 @@ void loop() {
       getDisplay().showCalibrationPage(getAds().getCalibrationCellVoltage(),
                                        calibrationStatusText(calibrationStatus),
                                        getAds().getCalibrationProgress(),
-                                       batteryPercent);
+                                       batteryPercent,
+                                       calibrationStatus != ADS::CALIBRATION_CANCELLED
+                                       && getAds().isCalibrationVoltageOutOfExpectedAirRange());
     }
     if (millis() >= calibrationResultUntil) {
       calibrationMode = CALIBRATION_IDLE;
@@ -156,13 +159,16 @@ void loop() {
 
   if (displayUpdateDue()) {
     if (showInfoPage) {
-      getDisplay().printInfoPage(cellVoltage, o2Value, calibrated, batteryPercent);
+      getDisplay().printInfoPage(cellVoltage, o2Value, calibrated, batteryPercent,
+                                 getAds().isCellVoltageInExpectedAirRange());
     }
     else {
       getDisplay().printO2Page(o2Value, calibrated, batteryPercent,
                                getAds().hasO2Extremes(),
                                getAds().getMinimumO2Value(),
-                               getAds().getMaximumO2Value());
+                               getAds().getMaximumO2Value(),
+                               calibrated
+                               && !getAds().isCellVoltageInExpectedAirRange());
     }
   }
 }

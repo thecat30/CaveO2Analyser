@@ -31,12 +31,14 @@ class Display {
         uint16_t                    _touchStartY;
 
         void                        drawSevenSegmentDigit(char digit, int16_t x, int16_t y,
-                                                           int16_t width, int16_t height);
+                                                           int16_t width, int16_t height,
+                                                           uint16_t color);
         void                        drawSevenSegment(char digit, int16_t x, int16_t y,
                                                        int16_t width, int16_t height,
                                                        uint16_t color);
         void                        drawSevenSegmentDecimal(int16_t x, int16_t y,
-                                                             int16_t height);
+                                                             int16_t height,
+                                                             uint16_t color);
         void                        drawBatteryIcon(uint8_t batteryPercent);
         void                        drawAirQualityGauge(float o2Value, bool calibrated);
         void                        drawPageIndicators(bool infoPageActive);
@@ -53,12 +55,14 @@ class Display {
         void                        printO2Page(float o2Value, bool calibrated,
                                                  uint8_t batteryPercent,
                                                  bool hasO2Extremes, float minimumO2,
-                                                 float maximumO2);
+                                                 float maximumO2, bool o2ValueUncertain);
         void                        printInfoPage(float cellVoltage, float o2Value,
-                                                  bool calibrated, uint8_t batteryPercent);
+                                                  bool calibrated, uint8_t batteryPercent,
+                                                  bool cellVoltageInExpectedAirRange);
         void                        showCalibrationPage(float cellVoltage, const char* status,
                                                          uint8_t stabilityPercent,
-                                                         uint8_t batteryPercent);
+                                                         uint8_t batteryPercent,
+                                                         bool voltageOutOfRange);
         bool                        pollSwipe();
         bool                        pollLongPress();
         bool                        pollShortPress();
