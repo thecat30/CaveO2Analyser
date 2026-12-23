@@ -98,6 +98,10 @@ void setup() {
 
 void loop() {
   if (calibrationMode == CALIBRATION_IDLE) {
+    if (showInfoPage && getDisplay().pollShortPress()) {
+      getAds().resetO2Extremes();
+    }
+
     if (getDisplay().pollSwipe()) {
       showInfoPage = !showInfoPage;
     }
@@ -147,15 +151,18 @@ void loop() {
 
   float o2Value = getAds().getO2Value();
   float cellVoltage = getAds().getAverageCellVoltage();
+  bool calibrated = getAds().isCellCalibrated();
   updateBatteryIfDue();
 
   if (displayUpdateDue()) {
     if (showInfoPage) {
-      getDisplay().printInfoPage(cellVoltage, o2Value, getAds().isCellCalibrated(),
-                                 batteryPercent);
+      getDisplay().printInfoPage(cellVoltage, o2Value, calibrated, batteryPercent);
     }
     else {
-      getDisplay().printO2Page(o2Value, getAds().isCellCalibrated(), batteryPercent);
+      getDisplay().printO2Page(o2Value, calibrated, batteryPercent,
+                               getAds().hasO2Extremes(),
+                               getAds().getMinimumO2Value(),
+                               getAds().getMaximumO2Value());
     }
   }
 }

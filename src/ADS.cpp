@@ -16,6 +16,9 @@ ADS::ADS() :
     , _cellVoltageSampleCount(0)
     , _cellVoltageSampleIndex(0)
     , _averageCellVoltage(0.0F)
+    , _hasO2Extremes(false)
+    , _minimumO2(0.0F)
+    , _maximumO2(0.0F)
     , _calibrationStatus(CALIBRATION_IDLE)
 {
 }
@@ -155,6 +158,7 @@ ADS::updateCalibration()
                     else {
                         _cellCoefficient = cellCoefficient;
                         _calibrated = true;
+                        resetO2Extremes();
                         _calibrationStatus = CALIBRATION_SUCCEEDED;
                     }
                 }
@@ -217,7 +221,50 @@ ADS::getO2Value()
     }
     _averageCellVoltage = sum / _cellVoltageSampleCount;
 
-    return _averageCellVoltage * _cellCoefficient;
+    float o2Value = _averageCellVoltage * _cellCoefficient;
+    if (_calibrated) {
+        if (!_hasO2Extremes) {
+            _minimumO2 = o2Value;
+            _maximumO2 = o2Value;
+            _hasO2Extremes = true;
+        }
+        else {
+            if (o2Value < _minimumO2) {
+                _minimumO2 = o2Value;
+            }
+            if (o2Value > _maximumO2) {
+                _maximumO2 = o2Value;
+            }
+        }
+    }
+
+    return o2Value;
+}
+
+bool
+ADS::hasO2Extremes() const
+{
+    return _hasO2Extremes;
+}
+
+float
+ADS::getMinimumO2Value() const
+{
+    return _minimumO2;
+}
+
+float
+ADS::getMaximumO2Value() const
+{
+    return _maximumO2;
+}
+
+void
+ADS::resetO2Extremes()
+{
+    _hasO2Extremes = false;
+    _minimumO2 = 0.0F;
+    _maximumO2 = 0.0F;
 }
 
 bool

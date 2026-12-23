@@ -137,7 +137,8 @@ void Display::begin()
 }
 
 void
-Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent)
+Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent,
+                     bool hasO2Extremes, float minimumO2, float maximumO2)
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
@@ -194,6 +195,15 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent)
     _gfx->setTextSize(2);
     _gfx->printCenterText("%", percentCenterX, digitY + digitHeight - 8);
 
+    String extremesLabel = "MIN ";
+    extremesLabel += calibrated && hasO2Extremes ? String(minimumO2, 1) : String("--.-");
+    extremesLabel += "%   MAX ";
+    extremesLabel += calibrated && hasO2Extremes ? String(maximumO2, 1) : String("--.-");
+    extremesLabel += "%";
+    _gfx->setTextColor(RGB565(155, 155, 155));
+    _gfx->setTextSize(1);
+    _gfx->printCenterText(extremesLabel, 120, 190);
+
     drawPageIndicators(false);
 
     _gfx->flush();
@@ -226,7 +236,8 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
 
     _gfx->setTextColor(RGB565(150, 150, 150));
     _gfx->setTextSize(1);
-    _gfx->printCenterText("Appui long: calibrer", 120, 190);
+    _gfx->printCenterText("Appui court: reset MIN/MAX", 120, 181);
+    _gfx->printCenterText("Appui long: calibrer", 120, 198);
     drawPageIndicators(true);
     _gfx->flush();
 }

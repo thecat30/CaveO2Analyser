@@ -26,6 +26,9 @@ class ADS {
         uint8_t             _cellVoltageSampleCount;
         uint8_t             _cellVoltageSampleIndex;
         float               _averageCellVoltage;
+        bool                _hasO2Extremes;
+        float               _minimumO2;
+        float               _maximumO2;
 
     public:
         enum CalibrationStatus {
@@ -58,6 +61,10 @@ class ADS {
         float               getCalibrationCellVoltage() const;
         uint8_t             getCalibrationProgress() const;
         float               getO2Value();
+        bool                hasO2Extremes() const;
+        float               getMinimumO2Value() const;
+        float               getMaximumO2Value() const;
+        void                resetO2Extremes();
         bool                isCellCalibrated();
 
 };

@@ -51,7 +51,9 @@ class Display {
 
     public:
         void                        printO2Page(float o2Value, bool calibrated,
-                                                 uint8_t batteryPercent);
+                                                 uint8_t batteryPercent,
+                                                 bool hasO2Extremes, float minimumO2,
+                                                 float maximumO2);
         void                        printInfoPage(float cellVoltage, float o2Value,
                                                   bool calibrated, uint8_t batteryPercent);
         void                        showCalibrationPage(float cellVoltage, const char* status,
