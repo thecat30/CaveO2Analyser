@@ -9,10 +9,38 @@
 
 class ADS {
     private:
+        static const uint8_t CALIBRATION_WINDOW_SIZE = 10;
+
         Adafruit_ADS1115    _ads;
         bool                _calibrated;
         float               _cellCoefficient;
         Preferences         _preferences;
+        float               _calibrationSamples[CALIBRATION_WINDOW_SIZE];
+        uint8_t             _calibrationSampleCount;
+        uint8_t             _calibrationSampleIndex;
+        unsigned long       _calibrationStartedAt;
+        unsigned long       _calibrationStableSince;
+        float               _calibrationCellVoltage;
+        uint8_t             _calibrationProgress;
+        float               _cellVoltageSamples[CALIBRATION_WINDOW_SIZE];
+        uint8_t             _cellVoltageSampleCount;
+        uint8_t             _cellVoltageSampleIndex;
+        float               _averageCellVoltage;
+
+    public:
+        enum CalibrationStatus {
+            CALIBRATION_IDLE,
+            CALIBRATION_WAITING,
+            CALIBRATION_STABLE,
+            CALIBRATION_UNSTABLE,
+            CALIBRATION_SUCCEEDED,
+            CALIBRATION_FAILED,
+            CALIBRATION_CANCELLED,
+            CALIBRATION_TIMED_OUT
+        };
+
+    private:
+        CalibrationStatus   _calibrationStatus;
 
     public:
                             ADS();
@@ -20,10 +48,15 @@ class ADS {
 
     public:
         float               getCellVoltage();
+        float               getAverageCellVoltage() const;
         uint8_t             getBatteryPercent();
 
     public:
-        bool                calibrateCell();
+        void                startCalibration();
+        CalibrationStatus   updateCalibration();
+        void                cancelCalibration();
+        float               getCalibrationCellVoltage() const;
+        uint8_t             getCalibrationProgress() const;
         float               getO2Value();
         bool                isCellCalibrated();
 

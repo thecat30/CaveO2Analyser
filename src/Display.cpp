@@ -390,8 +390,10 @@ void
 Display::drawSevenSegment(char segment, int16_t x, int16_t y,
                           int16_t width, int16_t height, uint16_t color)
 {
-    const int16_t thickness = 8;
+    const int16_t thickness = 10;
+    const int16_t gap = 2;
     const int16_t middle = height / 2;
+    const int16_t verticalHeight = middle - (3 * thickness) / 2 - 2 * gap;
 
     switch (segment) {
         case 'A':
@@ -400,13 +402,14 @@ Display::drawSevenSegment(char segment, int16_t x, int16_t y,
                                 thickness / 2, color);
             break;
         case 'B':
-            _gfx->fillRoundRect(x + width - thickness, y + thickness / 2,
-                                thickness, middle - thickness,
+            _gfx->fillRoundRect(x + width - thickness, y + thickness + gap,
+                                thickness, verticalHeight,
                                 thickness / 2, color);
             break;
         case 'C':
-            _gfx->fillRoundRect(x + width - thickness, y + middle + thickness / 2,
-                                thickness, middle - thickness,
+            _gfx->fillRoundRect(x + width - thickness,
+                                y + middle + thickness / 2 + gap,
+                                thickness, verticalHeight,
                                 thickness / 2, color);
             break;
         case 'D':
@@ -415,13 +418,13 @@ Display::drawSevenSegment(char segment, int16_t x, int16_t y,
                                 thickness / 2, color);
             break;
         case 'E':
-            _gfx->fillRoundRect(x, y + middle + thickness / 2,
-                                thickness, middle - thickness,
+            _gfx->fillRoundRect(x, y + middle + thickness / 2 + gap,
+                                thickness, verticalHeight,
                                 thickness / 2, color);
             break;
         case 'F':
-            _gfx->fillRoundRect(x, y + thickness / 2,
-                                thickness, middle - thickness,
+            _gfx->fillRoundRect(x, y + thickness + gap,
+                                thickness, verticalHeight,
                                 thickness / 2, color);
             break;
         case 'G':

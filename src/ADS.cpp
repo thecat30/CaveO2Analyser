@@ -5,6 +5,18 @@ ADS::ADS() :
     , _calibrated(false)
     , _cellCoefficient(0)
     , _preferences()
+    , _calibrationSamples{}
+    , _calibrationSampleCount(0)
+    , _calibrationSampleIndex(0)
+    , _calibrationStartedAt(0)
+    , _calibrationStableSince(0)
+    , _calibrationCellVoltage(0.0F)
+    , _calibrationProgress(0)
+    , _cellVoltageSamples{}
+    , _cellVoltageSampleCount(0)
+    , _cellVoltageSampleIndex(0)
+    , _averageCellVoltage(0.0F)
+    , _calibrationStatus(CALIBRATION_IDLE)
 {
 }
 
@@ -32,6 +44,12 @@ ADS::getCellVoltage()
     return _ads.readADC_Differential_0_1() * 0.0078125F;
 }
 
+float
+ADS::getAverageCellVoltage() const
+{
+    return _averageCellVoltage;
+}
+
 uint8_t
 ADS::getBatteryPercent()
 {
@@ -50,48 +68,156 @@ ADS::getBatteryPercent()
     return static_cast<uint8_t>(percent + 0.5F);
 }
 
-bool
-ADS::calibrateCell()
+void
+ADS::startCalibration()
 {
     Serial.println("Calibration");
-    float currentMV = 0;
-    
-    for (size_t i = 0; i < 20; i++) {
-        currentMV += getCellVoltage();
-        delay(10);
+    _calibrationSampleCount = 0;
+    _calibrationSampleIndex = 0;
+    _calibrationStartedAt = millis();
+    _calibrationStableSince = 0;
+    _calibrationCellVoltage = 0.0F;
+    _calibrationProgress = 0;
+    _calibrationStatus = CALIBRATION_WAITING;
+}
+
+ADS::CalibrationStatus
+ADS::updateCalibration()
+{
+    const unsigned long stableDurationRequired = 2000;
+    const unsigned long calibrationTimeout = 20000;
+
+    if (_calibrationStatus != CALIBRATION_WAITING
+        && _calibrationStatus != CALIBRATION_STABLE
+        && _calibrationStatus != CALIBRATION_UNSTABLE) {
+        return _calibrationStatus;
     }
 
-    currentMV = currentMV / 20;
-
-    if (currentMV <= 0.0F) {
-        Serial.println("Calibration failed: invalid cell voltage");
-        return false;
+    _calibrationCellVoltage = getCellVoltage();
+    _calibrationSamples[_calibrationSampleIndex] = _calibrationCellVoltage;
+    _calibrationSampleIndex = (_calibrationSampleIndex + 1) % CALIBRATION_WINDOW_SIZE;
+    if (_calibrationSampleCount < CALIBRATION_WINDOW_SIZE) {
+        _calibrationSampleCount++;
     }
 
-    Serial.print("Cell voltage: ");
-    Serial.println(currentMV);
+    _calibrationStatus = CALIBRATION_WAITING;
 
-    float cellCoefficient = 20.9F / currentMV;
+    if (_calibrationSampleCount == CALIBRATION_WINDOW_SIZE) {
+        float minimum = _calibrationSamples[0];
+        float maximum = _calibrationSamples[0];
+        float sum = 0.0F;
 
-    Serial.print("Cell coefficient: ");
-    Serial.println(cellCoefficient);
+        for (uint8_t i = 0; i < CALIBRATION_WINDOW_SIZE; i++) {
+            float sample = _calibrationSamples[i];
+            if (sample < minimum) {
+                minimum = sample;
+            }
+            if (sample > maximum) {
+                maximum = sample;
+            }
+            sum += sample;
+        }
 
-    if (_preferences.putFloat("CellCoefficient", cellCoefficient) != sizeof(cellCoefficient)) {
-        Serial.println("Calibration failed: could not save cell coefficient");
-        return false;
+        float average = sum / CALIBRATION_WINDOW_SIZE;
+        float allowedVariation = average * 0.03F;
+        if (allowedVariation < 0.25F) {
+            allowedVariation = 0.25F;
+        }
+
+        if (maximum - minimum <= allowedVariation) {
+            unsigned long now = millis();
+            if (_calibrationStableSince == 0) {
+                _calibrationStableSince = now;
+            }
+
+            unsigned long stableDuration = now - _calibrationStableSince;
+            _calibrationProgress = stableDuration >= stableDurationRequired
+                                 ? 100
+                                 : stableDuration * 100 / stableDurationRequired;
+            _calibrationCellVoltage = average;
+            _calibrationStatus = CALIBRATION_STABLE;
+
+            if (stableDuration >= stableDurationRequired) {
+                if (average <= 0.0F) {
+                    Serial.println("Calibration failed: invalid cell voltage");
+                    _calibrationStatus = CALIBRATION_FAILED;
+                }
+                else {
+                    float cellCoefficient = 20.9F / average;
+                    Serial.print("Cell coefficient: ");
+                    Serial.println(cellCoefficient);
+
+                    if (_preferences.putFloat("CellCoefficient", cellCoefficient)
+                        != sizeof(cellCoefficient)) {
+                        Serial.println("Calibration failed: could not save cell coefficient");
+                        _calibrationStatus = CALIBRATION_FAILED;
+                    }
+                    else {
+                        _cellCoefficient = cellCoefficient;
+                        _calibrated = true;
+                        _calibrationStatus = CALIBRATION_SUCCEEDED;
+                    }
+                }
+            }
+        }
+        else {
+            _calibrationStableSince = 0;
+            _calibrationProgress = 0;
+            _calibrationStatus = CALIBRATION_UNSTABLE;
+        }
     }
 
-    _cellCoefficient = cellCoefficient;
-    _calibrated = true;
-    return true;
+    if ((_calibrationStatus == CALIBRATION_WAITING
+         || _calibrationStatus == CALIBRATION_STABLE
+         || _calibrationStatus == CALIBRATION_UNSTABLE)
+        && millis() - _calibrationStartedAt >= calibrationTimeout) {
+        _calibrationStatus = CALIBRATION_TIMED_OUT;
+        _calibrationProgress = 0;
+    }
+
+    return _calibrationStatus;
+}
+
+void
+ADS::cancelCalibration()
+{
+    if (_calibrationStatus == CALIBRATION_WAITING
+        || _calibrationStatus == CALIBRATION_STABLE
+        || _calibrationStatus == CALIBRATION_UNSTABLE) {
+        _calibrationStatus = CALIBRATION_CANCELLED;
+        _calibrationProgress = 0;
+    }
+}
+
+float
+ADS::getCalibrationCellVoltage() const
+{
+    return _calibrationCellVoltage;
+}
+
+uint8_t
+ADS::getCalibrationProgress() const
+{
+    return _calibrationProgress;
 }
 
 float
 ADS::getO2Value()
 {
-    float mv = getCellVoltage();
+    float cellVoltage = getCellVoltage();
+    _cellVoltageSamples[_cellVoltageSampleIndex] = cellVoltage;
+    _cellVoltageSampleIndex = (_cellVoltageSampleIndex + 1) % CALIBRATION_WINDOW_SIZE;
+    if (_cellVoltageSampleCount < CALIBRATION_WINDOW_SIZE) {
+        _cellVoltageSampleCount++;
+    }
 
-    return mv * _cellCoefficient;
+    float sum = 0.0F;
+    for (uint8_t i = 0; i < _cellVoltageSampleCount; i++) {
+        sum += _cellVoltageSamples[i];
+    }
+    _averageCellVoltage = sum / _cellVoltageSampleCount;
+
+    return _averageCellVoltage * _cellCoefficient;
 }
 
 bool
