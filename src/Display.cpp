@@ -104,6 +104,7 @@ Display::Display():
     _bus(NULL)
   , _panel(NULL)
   , _gfx(NULL)
+  , _currentPage(PAGE_O2)
   , _touchAvailable(false)
   , _touchPressed(false)
   , _longPressFired(false)
@@ -145,6 +146,29 @@ void Display::begin()
     _touchAvailable = readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount);
     if (!_touchAvailable) {
         Serial.println("CST816 touch controller not responding");
+    }
+}
+
+void
+Display::printCurrentPage(float cellVoltage, float o2Value, bool calibrated,
+                          uint8_t batteryPercent, bool hasO2Extremes,
+                          float minimumO2, float maximumO2,
+                          bool cellVoltageInExpectedAirRange)
+{
+    switch (_currentPage) {
+        case PAGE_INFO:
+            printInfoPage(cellVoltage, o2Value, calibrated, batteryPercent,
+                          cellVoltageInExpectedAirRange);
+            break;
+        case PAGE_WARNING:
+            printDisclaimerPage(batteryPercent);
+            break;
+        case PAGE_O2:
+        default:
+            printO2Page(o2Value, calibrated, batteryPercent, hasO2Extremes,
+                        minimumO2, maximumO2,
+                        calibrated && !cellVoltageInExpectedAirRange);
+            break;
     }
 }
 
@@ -221,7 +245,7 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent,
     _gfx->setTextSize(1);
     _gfx->printCenterText(extremesLabel, 120, 190);
 
-    drawPageIndicators(false);
+    drawPageIndicators(PAGE_O2);
 
     _gfx->flush();
 }
@@ -259,7 +283,7 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
                INFO_BUTTON_HEIGHT, "RESET MIN/MAX", RGB565(150, 165, 185));
     drawButton(CALIBRATE_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
                INFO_BUTTON_HEIGHT, "CALIBRER", RGB565(95, 180, 115));
-    drawPageIndicators(true);
+    drawPageIndicators(PAGE_INFO);
 
     if (_showResetConfirmation) {
         if (millis() - _resetConfirmationStartedAt < 2000) {
@@ -297,6 +321,28 @@ Display::showCalibrationInstructionsPage(uint8_t batteryPercent)
                INFO_BUTTON_HEIGHT, "ANNULER", RGB565(205, 105, 95));
     drawButton(CALIBRATE_BUTTON_X, INFO_BUTTON_Y, INFO_BUTTON_WIDTH,
                INFO_BUTTON_HEIGHT, "OK", RGB565(95, 180, 115));
+    _gfx->flush();
+}
+
+void
+Display::printDisclaimerPage(uint8_t batteryPercent)
+{
+    _gfx->fillScreen(BACKGROUND);
+    drawBatteryIcon(batteryPercent);
+
+    _gfx->setTextColor(RGB565(220, 55, 55));
+    _gfx->setTextSize(2);
+    _gfx->printCenterText("AVERTISSEMENT", 120, 58);
+
+    _gfx->setTextColor(RGB565(220, 220, 220));
+    _gfx->setTextSize(1);
+    _gfx->printCenterText("Mesure uniquement le taux d'O2", 120, 101);
+    _gfx->printCenterText("Ne detecte pas les autres gaz", 120, 122);
+    _gfx->printCenterText("ni les contaminants.", 120, 141);
+    _gfx->printCenterText("Un taux normal en O2 ne garantit", 120, 164);
+    _gfx->printCenterText("pas une atmosphere sans danger.", 120, 184);
+
+    drawPageIndicators(PAGE_WARNING);
     _gfx->flush();
 }
 
@@ -365,6 +411,55 @@ Display::pollCalibrationCancelButton()
         && x < CALIBRATION_CANCEL_BUTTON_X + CALIBRATION_CANCEL_BUTTON_WIDTH
         && y >= CALIBRATION_CANCEL_BUTTON_Y
         && y < CALIBRATION_CANCEL_BUTTON_Y + CALIBRATION_CANCEL_BUTTON_HEIGHT;
+}
+
+Display::TouchAction
+Display::pollTouch(TouchContext context)
+{
+    switch (context) {
+        case TOUCH_PAGE_NAVIGATION:
+            if (_currentPage == PAGE_INFO) {
+                InfoPageAction action = pollInfoPageAction();
+                if (action == INFO_PAGE_RESET_MIN_MAX) {
+                    return TOUCH_ACTION_RESET_MIN_MAX;
+                }
+                if (action == INFO_PAGE_CALIBRATE) {
+                    return TOUCH_ACTION_START_CALIBRATION;
+                }
+            }
+
+            {
+                SwipeDirection direction = pollSwipe();
+                uint8_t page = static_cast<uint8_t>(_currentPage);
+                if (direction == SWIPE_LEFT) {
+                    _currentPage = static_cast<Page>((page + 1) % PAGE_COUNT);
+                }
+                else if (direction == SWIPE_RIGHT) {
+                    _currentPage = static_cast<Page>(
+                        (page + PAGE_COUNT - 1) % PAGE_COUNT);
+                }
+            }
+            return TOUCH_ACTION_NONE;
+
+        case TOUCH_CALIBRATION_CONFIRMATION: {
+            CalibrationConfirmationAction action
+                = pollCalibrationConfirmationAction();
+            if (action == CALIBRATION_CONFIRMATION_CANCEL) {
+                return TOUCH_ACTION_CANCEL_CALIBRATION;
+            }
+            if (action == CALIBRATION_CONFIRMATION_OK) {
+                return TOUCH_ACTION_CONFIRM_CALIBRATION;
+            }
+            return TOUCH_ACTION_NONE;
+        }
+
+        case TOUCH_CALIBRATION_PROGRESS:
+            return pollCalibrationCancelButton()
+                 ? TOUCH_ACTION_CANCEL_CALIBRATION
+                 : TOUCH_ACTION_NONE;
+    }
+
+    return TOUCH_ACTION_NONE;
 }
 
 bool
@@ -475,18 +570,18 @@ Display::showCalibrationPage(float cellVoltage, const char* status,
     _gfx->flush();
 }
 
-bool
+Display::SwipeDirection
 Display::pollSwipe()
 {
     if (!_touchAvailable) {
-        return false;
+        return SWIPE_NONE;
     }
 
     uint8_t touchCount;
     if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
         Serial.println("CST816 touch read failed");
         _touchAvailable = false;
-        return false;
+        return SWIPE_NONE;
     }
 
     if ((touchCount & 0x0F) != 0) {
@@ -495,7 +590,7 @@ Display::pollSwipe()
         if (!readTouchCoordinates(x, y)) {
             Serial.println("CST816 touch coordinate read failed");
             _touchAvailable = false;
-            return false;
+            return SWIPE_NONE;
         }
 
         if (!_touchPressed) {
@@ -505,7 +600,7 @@ Display::pollSwipe()
             _tapMoved = false;
             _touchStartX = x;
             _touchStartY = y;
-            return false;
+            return SWIPE_NONE;
         }
 
         int16_t deltaX = static_cast<int16_t>(x) - _touchStartX;
@@ -517,16 +612,16 @@ Display::pollSwipe()
             && absoluteDeltaX >= SWIPE_DISTANCE
             && absoluteDeltaX > absoluteDeltaY) {
             _longPressFired = true;
-            return true;
+            return deltaX < 0 ? SWIPE_LEFT : SWIPE_RIGHT;
         }
 
-        return false;
+        return SWIPE_NONE;
     }
 
     _touchPressed = false;
     _longPressFired = false;
     _tapMoved = false;
-    return false;
+    return SWIPE_NONE;
 }
 
 bool
@@ -750,16 +845,16 @@ Display::drawAirQualityGauge(float o2Value, bool calibrated)
 }
 
 void
-Display::drawPageIndicators(bool infoPageActive)
+Display::drawPageIndicators(uint8_t activePage)
 {
     const int16_t radius = 4;
     const int16_t centerGap = 16;
-    const int16_t firstCenterX = 120 - centerGap / 2;
+    const int16_t firstCenterX = 120 - centerGap;
     const int16_t centerY = 218;
 
-    for (uint8_t page = 0; page < 2; page++) {
+    for (uint8_t page = 0; page < 3; page++) {
         int16_t centerX = firstCenterX + page * centerGap;
-        bool active = (page == 1) == infoPageActive;
+        bool active = page == activePage;
         uint16_t iconColor = active ? RGB565(190, 190, 190)
                                     : RGB565(100, 100, 100);
 

@@ -20,9 +20,35 @@
 
 class Display {
     private:
+        enum Page {
+            PAGE_O2,
+            PAGE_INFO,
+            PAGE_WARNING,
+            PAGE_COUNT
+        };
+
+        enum InfoPageAction {
+            INFO_PAGE_NO_ACTION,
+            INFO_PAGE_RESET_MIN_MAX,
+            INFO_PAGE_CALIBRATE
+        };
+
+        enum CalibrationConfirmationAction {
+            CALIBRATION_CONFIRMATION_NO_ACTION,
+            CALIBRATION_CONFIRMATION_CANCEL,
+            CALIBRATION_CONFIRMATION_OK
+        };
+
+        enum SwipeDirection {
+            SWIPE_NONE,
+            SWIPE_LEFT,
+            SWIPE_RIGHT
+        };
+
         Arduino_DataBus*            _bus;
         Arduino_GFX*                _panel;
         Arduino_GFX*                _gfx;
+        Page                        _currentPage;
         bool                        _touchAvailable;
         bool                        _touchPressed;
         bool                        _longPressFired;
@@ -47,30 +73,16 @@ class Display {
                                                 int16_t width, int16_t height,
                                                 const char* label, uint16_t color);
         void                        drawAirQualityGauge(float o2Value, bool calibrated);
-        void                        drawPageIndicators(bool infoPageActive);
+        void                        drawPageIndicators(uint8_t activePage);
         void                        playStartupAnimation();
         void                        drawScaledBootLogo(uint16_t size);
         bool                        readTouchRegister(uint8_t reg, uint8_t& value);
         bool                        readTouchCoordinates(uint16_t& x, uint16_t& y);
         bool                        pollTap(uint16_t& x, uint16_t& y);
-
-    public:
-        enum InfoPageAction {
-            INFO_PAGE_NO_ACTION,
-            INFO_PAGE_RESET_MIN_MAX,
-            INFO_PAGE_CALIBRATE
-        };
-
-        enum CalibrationConfirmationAction {
-            CALIBRATION_CONFIRMATION_NO_ACTION,
-            CALIBRATION_CONFIRMATION_CANCEL,
-            CALIBRATION_CONFIRMATION_OK
-        };
-
-                                    Display();
-        void                        begin();
-
-    public:
+        InfoPageAction              pollInfoPageAction();
+        CalibrationConfirmationAction pollCalibrationConfirmationAction();
+        bool                        pollCalibrationCancelButton();
+        SwipeDirection              pollSwipe();
         void                        printO2Page(float o2Value, bool calibrated,
                                                  uint8_t batteryPercent,
                                                  bool hasO2Extremes, float minimumO2,
@@ -78,14 +90,37 @@ class Display {
         void                        printInfoPage(float cellVoltage, float o2Value,
                                                   bool calibrated, uint8_t batteryPercent,
                                                   bool cellVoltageInExpectedAirRange);
+        void                        printDisclaimerPage(uint8_t batteryPercent);
+
+    public:
+        enum TouchContext {
+            TOUCH_PAGE_NAVIGATION,
+            TOUCH_CALIBRATION_CONFIRMATION,
+            TOUCH_CALIBRATION_PROGRESS
+        };
+
+        enum TouchAction {
+            TOUCH_ACTION_NONE,
+            TOUCH_ACTION_RESET_MIN_MAX,
+            TOUCH_ACTION_START_CALIBRATION,
+            TOUCH_ACTION_CONFIRM_CALIBRATION,
+            TOUCH_ACTION_CANCEL_CALIBRATION
+        };
+
+                                    Display();
+        void                        begin();
+
+    public:
+        void                        printCurrentPage(float cellVoltage, float o2Value,
+                                                     bool calibrated, uint8_t batteryPercent,
+                                                     bool hasO2Extremes, float minimumO2,
+                                                     float maximumO2,
+                                                     bool cellVoltageInExpectedAirRange);
+        TouchAction                 pollTouch(TouchContext context);
         void                        showCalibrationPage(float cellVoltage, const char* status,
                                                          uint8_t stabilityPercent,
                                                          uint8_t batteryPercent,
                                                          bool voltageOutOfRange,
                                                          bool cancellable);
         void                        showCalibrationInstructionsPage(uint8_t batteryPercent);
-        InfoPageAction              pollInfoPageAction();
-        CalibrationConfirmationAction pollCalibrationConfirmationAction();
-        bool                        pollCalibrationCancelButton();
-        bool                        pollSwipe();
 };

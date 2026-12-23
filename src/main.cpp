@@ -16,7 +16,6 @@ const unsigned long BATTERY_UPDATE_INTERVAL_MS = 1000;
 const unsigned long DISPLAY_UPDATE_INTERVAL_MS = 100;
 
 CalibrationMode calibrationMode = CALIBRATION_IDLE;
-bool showInfoPage = false;
 unsigned long calibrationResultUntil = 0;
 ADS::CalibrationStatus calibrationStatus = ADS::CALIBRATION_IDLE;
 uint8_t batteryPercent = 0;
@@ -99,28 +98,23 @@ void setup() {
 
 void loop() {
   if (calibrationMode == CALIBRATION_IDLE) {
-    if (showInfoPage) {
-      Display::InfoPageAction action = getDisplay().pollInfoPageAction();
-      if (action == Display::INFO_PAGE_RESET_MIN_MAX) {
-        getAds().resetO2Extremes();
-      }
-      else if (action == Display::INFO_PAGE_CALIBRATE) {
-        calibrationMode = CALIBRATION_CONFIRMATION;
-      }
+    Display::TouchAction action
+        = getDisplay().pollTouch(Display::TOUCH_PAGE_NAVIGATION);
+    if (action == Display::TOUCH_ACTION_RESET_MIN_MAX) {
+      getAds().resetO2Extremes();
     }
-
-    if (getDisplay().pollSwipe()) {
-      showInfoPage = !showInfoPage;
+    else if (action == Display::TOUCH_ACTION_START_CALIBRATION) {
+      calibrationMode = CALIBRATION_CONFIRMATION;
     }
   }
 
   if (calibrationMode == CALIBRATION_CONFIRMATION) {
-    Display::CalibrationConfirmationAction action
-        = getDisplay().pollCalibrationConfirmationAction();
-    if (action == Display::CALIBRATION_CONFIRMATION_CANCEL) {
+    Display::TouchAction action
+        = getDisplay().pollTouch(Display::TOUCH_CALIBRATION_CONFIRMATION);
+    if (action == Display::TOUCH_ACTION_CANCEL_CALIBRATION) {
       calibrationMode = CALIBRATION_IDLE;
     }
-    else if (action == Display::CALIBRATION_CONFIRMATION_OK) {
+    else if (action == Display::TOUCH_ACTION_CONFIRM_CALIBRATION) {
       startCalibration();
     }
 
@@ -132,7 +126,8 @@ void loop() {
   }
 
   if (calibrationMode == CALIBRATION_WAITING) {
-    if (getDisplay().pollCalibrationCancelButton()) {
+    if (getDisplay().pollTouch(Display::TOUCH_CALIBRATION_PROGRESS)
+        == Display::TOUCH_ACTION_CANCEL_CALIBRATION) {
       getAds().cancelCalibration();
       calibrationStatus = ADS::CALIBRATION_CANCELLED;
     }
@@ -180,17 +175,10 @@ void loop() {
   updateBatteryIfDue();
 
   if (displayUpdateDue()) {
-    if (showInfoPage) {
-      getDisplay().printInfoPage(cellVoltage, o2Value, calibrated, batteryPercent,
-                                 getAds().isCellVoltageInExpectedAirRange());
-    }
-    else {
-      getDisplay().printO2Page(o2Value, calibrated, batteryPercent,
-                               getAds().hasO2Extremes(),
-                               getAds().getMinimumO2Value(),
-                               getAds().getMaximumO2Value(),
-                               calibrated
-                               && !getAds().isCellVoltageInExpectedAirRange());
-    }
+    getDisplay().printCurrentPage(cellVoltage, o2Value, calibrated,
+                                  batteryPercent, getAds().hasO2Extremes(),
+                                  getAds().getMinimumO2Value(),
+                                  getAds().getMaximumO2Value(),
+                                  getAds().isCellVoltageInExpectedAirRange());
   }
 }
