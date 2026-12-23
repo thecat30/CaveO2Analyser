@@ -6,6 +6,54 @@ const float AIR_O2_REFERENCE_PERCENT = 20.9F;
 const float R22D_MIN_AIR_VOLTAGE_MV = 8.5F;
 const float R22D_MAX_AIR_VOLTAGE_MV = 14.0F;
 
+struct BatteryChargePoint {
+    float voltage;
+    uint8_t percent;
+};
+
+// Generic single-cell LiPo open-circuit voltage to state-of-charge estimate.
+const BatteryChargePoint LIPO_DISCHARGE_CURVE[] = {
+    {3.30F, 0},
+    {3.50F, 5},
+    {3.60F, 10},
+    {3.68F, 20},
+    {3.74F, 30},
+    {3.79F, 40},
+    {3.82F, 50},
+    {3.87F, 60},
+    {3.92F, 70},
+    {3.98F, 80},
+    {4.06F, 90},
+    {4.20F, 100}
+};
+
+uint8_t batteryPercentFromVoltage(float voltage)
+{
+    const uint8_t pointCount
+        = sizeof(LIPO_DISCHARGE_CURVE) / sizeof(LIPO_DISCHARGE_CURVE[0]);
+
+    if (voltage <= LIPO_DISCHARGE_CURVE[0].voltage) {
+        return LIPO_DISCHARGE_CURVE[0].percent;
+    }
+    if (voltage >= LIPO_DISCHARGE_CURVE[pointCount - 1].voltage) {
+        return LIPO_DISCHARGE_CURVE[pointCount - 1].percent;
+    }
+
+    for (uint8_t i = 1; i < pointCount; i++) {
+        const BatteryChargePoint& upper = LIPO_DISCHARGE_CURVE[i];
+        if (voltage <= upper.voltage) {
+            const BatteryChargePoint& lower = LIPO_DISCHARGE_CURVE[i - 1];
+            float ratio = (voltage - lower.voltage)
+                        / (upper.voltage - lower.voltage);
+            float percent = lower.percent
+                          + ratio * (upper.percent - lower.percent);
+            return static_cast<uint8_t>(percent + 0.5F);
+        }
+    }
+
+    return LIPO_DISCHARGE_CURVE[pointCount - 1].percent;
+}
+
 }
 
 ADS::ADS() :
@@ -67,16 +115,7 @@ ADS::getBatteryPercent()
     _ads.setGain(GAIN_ONE);
 
     float batteryVoltage = _ads.computeVolts(_ads.readADC_SingleEnded(2)) * 2.0F;
-    float percent = (batteryVoltage - 3.3F) * (100.0F / (4.2F - 3.3F));
-
-    if (percent < 0.0F) {
-        percent = 0.0F;
-    }
-    else if (percent > 100.0F) {
-        percent = 100.0F;
-    }
-
-    return static_cast<uint8_t>(percent + 0.5F);
+    return batteryPercentFromVoltage(batteryVoltage);
 }
 
 void
