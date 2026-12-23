@@ -27,6 +27,8 @@ class Display {
         bool                        _touchPressed;
         bool                        _longPressFired;
         unsigned long               _touchStartedAt;
+        uint16_t                    _touchStartX;
+        uint16_t                    _touchStartY;
 
         void                        drawSevenSegmentDigit(char digit, int16_t x, int16_t y,
                                                            int16_t width, int16_t height);
@@ -38,6 +40,7 @@ class Display {
         void                        drawBatteryIcon(uint8_t batteryPercent);
         void                        drawPageIndicators(bool infoPageActive);
         bool                        readTouchRegister(uint8_t reg, uint8_t& value);
+        bool                        readTouchCoordinates(uint16_t& x, uint16_t& y);
 
     public:
                                     Display();
@@ -51,6 +54,7 @@ class Display {
         void                        showCalibrationPage(float cellVoltage, const char* status,
                                                          uint8_t stabilityPercent,
                                                          uint8_t batteryPercent);
+        bool                        pollSwipe();
         bool                        pollLongPress();
         bool                        pollShortPress();
 };

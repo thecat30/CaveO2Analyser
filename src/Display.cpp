@@ -4,7 +4,12 @@ namespace {
 
 const uint8_t TOUCH_I2C_ADDRESS = 0x15;
 const uint8_t TOUCH_FINGER_COUNT_REGISTER = 0x02;
+const uint8_t TOUCH_X_HIGH_REGISTER = 0x03;
+const uint8_t TOUCH_X_LOW_REGISTER = 0x04;
+const uint8_t TOUCH_Y_HIGH_REGISTER = 0x05;
+const uint8_t TOUCH_Y_LOW_REGISTER = 0x06;
 const unsigned long LONG_PRESS_DURATION_MS = 1200;
+const uint16_t SWIPE_DISTANCE = 40;
 
 void touchDriveLow(uint8_t pin)
 {
@@ -94,6 +99,8 @@ Display::Display():
   , _touchPressed(false)
   , _longPressFired(false)
   , _touchStartedAt(0)
+  , _touchStartX(0)
+  , _touchStartY(0)
 {
 }
 
@@ -265,6 +272,58 @@ Display::showCalibrationPage(float cellVoltage, const char* status,
 }
 
 bool
+Display::pollSwipe()
+{
+    if (!_touchAvailable) {
+        return false;
+    }
+
+    uint8_t touchCount;
+    if (!readTouchRegister(TOUCH_FINGER_COUNT_REGISTER, touchCount)) {
+        Serial.println("CST816 touch read failed");
+        _touchAvailable = false;
+        return false;
+    }
+
+    if ((touchCount & 0x0F) != 0) {
+        uint16_t x;
+        uint16_t y;
+        if (!readTouchCoordinates(x, y)) {
+            Serial.println("CST816 touch coordinate read failed");
+            _touchAvailable = false;
+            return false;
+        }
+
+        if (!_touchPressed) {
+            _touchPressed = true;
+            _touchStartedAt = millis();
+            _longPressFired = false;
+            _touchStartX = x;
+            _touchStartY = y;
+            return false;
+        }
+
+        int16_t deltaX = static_cast<int16_t>(x) - _touchStartX;
+        int16_t deltaY = static_cast<int16_t>(y) - _touchStartY;
+        int16_t absoluteDeltaX = deltaX < 0 ? -deltaX : deltaX;
+        int16_t absoluteDeltaY = deltaY < 0 ? -deltaY : deltaY;
+
+        if (!_longPressFired
+            && absoluteDeltaX >= SWIPE_DISTANCE
+            && absoluteDeltaX > absoluteDeltaY) {
+            _longPressFired = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    _touchPressed = false;
+    _longPressFired = false;
+    return false;
+}
+
+bool
 Display::pollLongPress()
 {
     if (!_touchAvailable) {
@@ -352,6 +411,26 @@ Display::readTouchRegister(uint8_t reg, uint8_t& value)
 
     value = touchReadByte();
     touchStopCondition();
+    return true;
+}
+
+bool
+Display::readTouchCoordinates(uint16_t& x, uint16_t& y)
+{
+    uint8_t xHigh;
+    uint8_t xLow;
+    uint8_t yHigh;
+    uint8_t yLow;
+
+    if (!readTouchRegister(TOUCH_X_HIGH_REGISTER, xHigh)
+        || !readTouchRegister(TOUCH_X_LOW_REGISTER, xLow)
+        || !readTouchRegister(TOUCH_Y_HIGH_REGISTER, yHigh)
+        || !readTouchRegister(TOUCH_Y_LOW_REGISTER, yLow)) {
+        return false;
+    }
+
+    x = (static_cast<uint16_t>(xHigh & 0x0F) << 8) | xLow;
+    y = (static_cast<uint16_t>(yHigh & 0x0F) << 8) | yLow;
     return true;
 }
 

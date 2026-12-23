@@ -98,7 +98,7 @@ void setup() {
 
 void loop() {
   if (calibrationMode == CALIBRATION_IDLE) {
-    if (getDisplay().pollShortPress()) {
+    if (getDisplay().pollSwipe()) {
       showInfoPage = !showInfoPage;
     }
 
