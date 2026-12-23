@@ -38,6 +38,7 @@ class Display {
         void                        drawSevenSegmentDecimal(int16_t x, int16_t y,
                                                              int16_t height);
         void                        drawBatteryIcon(uint8_t batteryPercent);
+        void                        drawAirQualityGauge(float o2Value, bool calibrated);
         void                        drawPageIndicators(bool infoPageActive);
         bool                        readTouchRegister(uint8_t reg, uint8_t& value);
         bool                        readTouchCoordinates(uint16_t& x, uint16_t& y);

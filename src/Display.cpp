@@ -142,6 +142,7 @@ Display::printO2Page(float o2Value, bool calibrated, uint8_t batteryPercent)
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
+    drawAirQualityGauge(o2Value, calibrated);
 
     String value;
     if (calibrated) {
@@ -205,6 +206,7 @@ Display::printInfoPage(float cellVoltage, float o2Value, bool calibrated,
 {
     _gfx->fillScreen(BACKGROUND);
     drawBatteryIcon(batteryPercent);
+    drawAirQualityGauge(o2Value, calibrated);
 
     _gfx->setTextColor(RGB565(180, 180, 180));
     _gfx->setTextSize(2);
@@ -565,6 +567,46 @@ Display::drawBatteryIcon(uint8_t batteryPercent)
     _gfx->printCenterText(chargeLabel,
                           x + bodyWidth + terminalWidth + 18,
                           y + bodyHeight / 2);
+}
+
+void
+Display::drawAirQualityGauge(float o2Value, bool calibrated)
+{
+    const int16_t center = 120;
+    const int16_t outerRadius = 118;
+    const int16_t innerRadius = 114;
+    const float fullScale = 21.0F;
+    const float startAngle = 150.0F;
+    const float sweepAngle = 240.0F;
+    const uint16_t trackColor = RGB565(45, 45, 45);
+
+    _gfx->fillArc(center, center, outerRadius, innerRadius,
+                  startAngle, startAngle + sweepAngle, trackColor);
+
+    if (!calibrated || o2Value < 0.0F) {
+        return;
+    }
+
+    uint16_t gaugeColor;
+    if (o2Value <= 16.0F) {
+        gaugeColor = RGB565(220, 55, 55);
+    }
+    else if (o2Value < 19.5F) {
+        gaugeColor = RGB565(230, 155, 45);
+    }
+    else {
+        gaugeColor = RGB565(75, 180, 95);
+    }
+
+    if (o2Value > fullScale) {
+        o2Value = fullScale;
+    }
+
+    float endAngle = startAngle + (o2Value / fullScale) * sweepAngle;
+    if (endAngle > startAngle) {
+        _gfx->fillArc(center, center, outerRadius, innerRadius,
+                      startAngle, endAngle, gaugeColor);
+    }
 }
 
 void
